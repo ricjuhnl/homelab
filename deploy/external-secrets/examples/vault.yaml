@@ -1,0 +1,62 @@
+# ============================================================================
+# EXAMPLE — HashiCorp Vault provider. DO NOT apply as-is.
+# ============================================================================
+# This is the shape to use if Vault is chosen. Fill the marked values and
+# create the referenced credential Secret before applying.
+#
+# Auth here uses Vault's Kubernetes auth method (no long-lived token in git):
+#   - a Vault role is bound to this cluster's ServiceAccount,
+#   - ESO presents the SA token (from a k8s Secret) to log in,
+#   - the returned Vault token is used to read secrets.
+#
+# Before applying, create the credential secret (values are yours, not git):
+#   kubectl -n external-secrets create secret vault-auth \
+#     --from-literal=token=<k8s-SA-token>        # or use 'role'/'secretRef'
+#
+# Docs: https://external-secrets.io/latest/provider/hashicorp-vault/
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: vault
+spec:
+  provider:
+    vault:
+      # REPLACE_ME: your Vault server address
+      server: "https://vault.internal:8200"
+      # KV v2 path prefix (strip the version segment from the data path)
+      path: "secret/data/homelab"
+      version: "kubernetes"
+      # Optional: PEM CA bundle for a self-signed Vault TLS, or a secretRef to
+      # a k8s Secret holding it. Omit if using system CAs / a public CA.
+      # caBundle: ""
+      auth:
+        kubernetes:
+          # REPLACE_ME: Vault auth mount + role (see Vault setup)
+          mountPath: "kubernetes"
+          role: "external-secrets-homelab"
+          # SA token / role presented to Vault — keep it in a k8s Secret, not git
+          secretRef:
+            name: vault-auth
+            key: token
+  # refreshInterval: 1h
+---
+# A sample ExternalSecret: maps a remote Vault key into a k8s Secret.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: glance-example
+  namespace: glance
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: vault
+    kind: ClusterSecretStore
+  target:
+    name: glance-example-secret
+    # creationPolicy: Owner   # let ESO create/own the k8s Secret
+  data:
+    - secretKey: example-value     # key in the generated k8s Secret
+      remoteRef:
+        key: homelab               # Vault secret path (under the store path)
+        property: example-value    # field within that secret
