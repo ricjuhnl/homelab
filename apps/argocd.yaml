@@ -1,0 +1,49 @@
+# Argo CD — managed by itself (GitOps "takeover").
+#
+# One-time bootstrap installs the release with `helm upgrade --install argocd ...`
+# (see bootstrap/install-argocd.sh). This Application points at the same chart +
+# values and uses releaseName "argocd" so Argo CD adopts that release and then
+# keeps it in sync from the repo.
+#
+# Caveat: this is Argo CD managing its own release. If a bad change breaks the
+# server you cannot self-heal through the UI — roll back the offending commit
+# (or `helm rollback`) from a node with kubectl access.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: argocd
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-cd
+    targetRevision: 10.20.10
+    helm:
+      releaseName: argocd
+      values: |
+        global:
+          # Not used for routing (no ingress), just a sane default for any
+          # future Ingress/HostNetwork references.
+          domain: talos.local
+        server:
+          # No ingress controller on this cluster: expose the UI over a
+          # NodePort. Reach it at http://<node-ip>:30080 (or port-forward).
+          ingress:
+            enabled: false
+          service:
+            type: NodePort
+            nodePortHttp: 30080
+            # HTTPS NodePort left at chart default (30443) — only needed if you
+            # point a real certificate/TLS termination at it later.
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

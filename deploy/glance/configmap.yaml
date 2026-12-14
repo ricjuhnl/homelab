@@ -1,0 +1,54 @@
+# Glance configuration. This single key (glance.yml) is mounted into the
+# container at /app/config/glance.yml (the path Glance's entrypoint reads).
+#
+# Edit `glance.yml` below, commit, and Argo CD will sync the ConfigMap.
+# Glance hot-reloads the config on change — no pod restart needed.
+#
+# Full reference for every widget type + options:
+#   https://github.com/glanceapp/glance/blob/main/docs/configuration.md
+# A richer starting point (videos, twitch, reddit, markets, ...):
+#   https://github.com/glanceapp/glance/blob/main/docs/glance.yml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: glance-config
+  labels:
+    app.kubernetes.io/name: glance
+data:
+  glance.yml: |
+    pages:
+      - name: Home
+        columns:
+          - size: small
+            widgets:
+              - type: weather
+                location: Maastricht, Netherlands
+                units: metric
+                hour-format: 24h
+              - type: calendar
+                first-day-of-week: monday
+
+          - size: full
+            widgets:
+              - type: group
+                widgets:
+                  - type: hacker-news
+                  - type: rss
+                    limit: 8
+                    collapse-after: 3
+                    cache: 12h
+                    feeds:
+                      - url: https://selfh.st/rss/
+                        title: selfh.st
+                        limit: 4
+                      - url: https://ciechanow.ski/atom.xml
+
+          - size: small
+            widgets:
+              - type: releases
+                cache: 1d
+                # No token => anonymous GitHub API (60 req/h). Add a
+                # read-only token via ESO to raise the limit.
+                repositories:
+                  - glanceapp/glance
+                  - kubernetes/kubernetes

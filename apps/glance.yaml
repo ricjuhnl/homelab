@@ -1,0 +1,25 @@
+# Glance dashboard — plain Kustomize manifests (no Helm chart).
+# Config lives in deploy/glance/configmap.yaml (a glance.yml). Extend it by
+# editing that ConfigMap; Argo CD picks up the change and Glance hot-reloads.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: glance
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: glance
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ricjuhnl/homelab.git
+    targetRevision: main
+    path: deploy/glance
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: glance
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

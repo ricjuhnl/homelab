@@ -1,0 +1,12 @@
+# App-of-apps entrypoint.
+# The single "root" ArgoCD Application (see bootstrap/root-app.yaml) points at this
+# directory. Rendering it creates one child Application per workload below.
+#
+# To add a new app: drop a new <app>.yaml Application manifest here and add it
+# to `resources`. ArgoCD will create and sync it automatically.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - argocd.yaml
+  - external-secrets.yaml
+  - glance.yaml

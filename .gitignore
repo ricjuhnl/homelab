@@ -1,0 +1,15 @@
+# Local / generated
+*.kubeconfig
+talosconfig
+.env
+*.local.yaml
+.DS_Store
+
+# Helm
+charts/
+*.tgz
+
+# Editors
+*.swp
+.idea/
+.vscode/

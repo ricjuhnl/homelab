@@ -1,0 +1,32 @@
+# The single "root" Argo CD Application (application-of-applications).
+#
+# This is the ONE Application you create by hand at bootstrap time
+# (bootstrap/install-argocd.sh does it, or `kubectl apply -f` it yourself).
+# It watches the `apps/` directory of this repo and materialises every child
+# Application defined there — so adding a workload is just "drop a file in
+# apps/ and commit".
+#
+# Not part of the synced tree on purpose: it is the thing that does the syncing.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  labels:
+    app.kubernetes.io/name: root
+    app.kubernetes.io/part-of: homelab
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ricjuhnl/homelab.git
+    targetRevision: main
+    path: apps/
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
