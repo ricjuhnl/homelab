@@ -1,62 +1,25 @@
-# ============================================================================
-# EXAMPLE — Bitwarden provider. DO NOT apply as-is.
-# ============================================================================
-# "Bitwarden" has two different products and ESO treats them differently:
-#
-#   A) Bitwarden SECRETS MANAGER (team/org) — native ESO provider, shown below.
-#      It REQUIRES a companion "bitwarden-sdk-server" sidecar (Rust/CGO) and an
-#      HTTPS certificate for it. Enable the sidecar at install time:
-#        helm upgrade --install external-secrets external-secrets/external-secrets \
-#          -n external-secrets --set bitwarden-sdk-server.enabled=true
-#      (see apps/external-secrets.yaml — add the value there once chosen).
-#
-#   B) Bitwarden PASSWORD MANAGER (personal/family) — NOT a native provider.
-#      It needs a bridge/webhook (e.g. the official ESO example) that exposes a
-#      small REST API to ESO. If this is what you mean by "Bitwarden", start
-#      from: https://external-secrets.io/main/examples/bitwarden/
-#
-# Fill the marked values and create the credential Secret before applying.
-# Docs: https://external-secrets.io/latest/provider/bitwarden-secrets-manager/
----
+# EXAMPLE ONLY: Bitwarden Secrets Manager, not Bitwarden Password Manager.
+# Deploy the SDK server with trusted TLS (see provider docs) and provision the
+# machine-account token Secret manually/out of band before applying.
+# https://external-secrets.io/latest/provider/bitwarden-secrets-manager/
 apiVersion: external-secrets.io/v1
 kind: ClusterSecretStore
 metadata:
-  name: bitwarden
+  name: homelab
 spec:
+  conditions:
+    - namespaces: [glance]
+    - namespaceSelector:
+        matchLabels:
+          homelab.io/eso-example: "enabled"
   provider:
     bitwardensecretsmanager:
-      apiURL: "https://api.bitwarden.com"
-      identityURL: "https://identity.bitwarden.com"
+      organizationID: replace-me
+      projectID: replace-me
+      bitwardenServerSDKURL: https://sdk.example.invalid:9998
       auth:
-        # Master password / access token lives in a k8s Secret, never in git.
-        #   kubectl -n external-secrets create secret bitwarden-access-token \
-        #     --from-literal=token=<REPLACE_ME>
         secretRef:
           credentials:
             name: bitwarden-access-token
+            namespace: external-secrets
             key: token
-      # REPLACE_ME: address of the bitwarden-sdk-server sidecar (TLS).
-      # Default service name when enabled via the Helm value above.
-      bitwardenServerSDKURL: "https://bitwarden-sdk-server.external-secrets.svc.cluster.local:9998"
-  # refreshInterval: 1h
----
-# A sample ExternalSecret: maps a remote Bitwarden secret into a k8s Secret.
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: glance-example
-  namespace: glance
-spec:
-  refreshInterval: 1h
-  secretStoreRef:
-    name: bitwarden
-    kind: ClusterSecretStore
-  target:
-    name: glance-example-secret
-    creationPolicy: Owner
-  data:
-    - secretKey: example-value
-      remoteRef:
-        # REPLACE_ME: Bitwarden secret identifier (project/org scoped)
-        key: "REPLACE_ME-secret-uuid"
-        property: "example-value"

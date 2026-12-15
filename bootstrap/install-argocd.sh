@@ -3,8 +3,7 @@
 # One-time bootstrap for the talos-homelab GitOps repo.
 #
 # What it does:
-#   1. Installs Argo CD (Helm) — the SAME chart + values the repo manages, so
-#      the "argocd" Application in apps/ adopts this exact release.
+#   1. Installs Argo CD (Helm) with the same chart + values the repo renders.
 #   2. Applies the single "root" Application (application-of-applications).
 #   3. Argo CD then syncs apps/ and installs every child workload (ESO, Glance,
 #      and its own release) — after this, the repo is the source of truth.
@@ -14,11 +13,12 @@
 #   export KUBECONFIG=/path/to/talos.kubeconfig
 #   ./bootstrap/install-argocd.sh
 #
-# Idempotent: safe to re-run (helm upgrade --install + kubectl apply).
+# Retry with this script only until GitOps takes over; use Git after that.
 # ============================================================================
 set -euo pipefail
 
-ARGO_CHART_VERSION="${ARGO_CHART_VERSION:-10.20.10}"
+# Keep this version in sync with deploy/argocd/kustomization.yaml.
+ARGO_CHART_VERSION=10.20.10
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # --- sanity: is the cluster reachable? -------------------------------------
@@ -29,18 +29,12 @@ if ! kubectl get nodes >/dev/null 2>&1; then
 fi
 echo ">> cluster reachable:"; kubectl get nodes
 
-# --- 1. install/upgrade Argo CD (values mirror apps/argocd.yaml) -----------
-helm repo add argo https://argoproj.github.io/argo-helm >/dev/null 2>&1 || true
-helm repo update >/dev/null 2>&1 || true
-
+# --- 1. install/upgrade Argo CD -------------------------------------------
 echo ">> installing Argo CD (chart ${ARGO_CHART_VERSION}) into ns argocd"
-helm upgrade --install argocd argo/argo-cd \
+helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm \
   --version "${ARGO_CHART_VERSION}" \
   --namespace argocd --create-namespace \
-  --set global.domain=talos.local \
-  --set server.ingress.enabled=false \
-  --set server.service.type=NodePort \
-  --set server.service.nodePortHttp=30080 \
+  --values "${REPO_ROOT}/deploy/argocd/values.yaml" \
   --wait --timeout 10m
 
 echo ">> waiting for argocd-server to be ready"

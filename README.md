@@ -9,50 +9,60 @@ eu-central-2). Stack: **Argo CD** (GitOps) + **Helm** (charts) + **Kustomize**
 ```
 apps/                     # app-of-apps: ONE ArgoCD Application per workload
   kustomization.yaml      #   lists the Applications (consumed by the root app)
-  argocd.yaml             #   Argo CD itself (Helm)
-  external-secrets.yaml   #   ESO core (Helm, no provider yet)
+  argocd.yaml             #   Argo CD itself
+  external-secrets.yaml   #   ESO core, no provider yet
   glance.yaml             #   Glance dashboard (Kustomize)
 bootstrap/
   root-app.yaml           # the single "root" Application (app-of-apps entry)
   install-argocd.sh       # one-time Argo CD install + root app apply
+  examples/               # bootstrap Secret shapes — never synced
 deploy/
+  argocd/                 # pinned argo-cd chart + Helm values
   glance/                 # Glance: Namespace, ConfigMap, Deployment, Service
-  external-secrets/
+  external-secrets/       # pinned external-secrets chart + Helm values
     examples/             # provider templates (vault / bitwarden) — not synced
 ```
 
 **Pattern (app-of-apps).** One `Application` per workload lives in `apps/`. A
 single `root` `Application` (created once at bootstrap) points at `apps/` and
 materialises every child listed in `apps/kustomization.yaml`.
-Helm charts are consumed as Helm sources (`apps/argocd.yaml`,
-`apps/external-secrets.yaml`); plain workloads are Kustomize directories
-(`deploy/glance`).
+Each Application points to a Kustomize directory under `deploy/`. Argo CD's
+repo-server uses `--enable-helm` to render the pinned charts in `helmCharts`.
+It needs network access to the Git repo and the chart repositories.
 
 ## Quick start (first time only)
 
-From a machine with `kubectl`/`helm` pointed at the Talos cluster:
+After merging to `main`, run from a machine with `kubectl` and `helm` pointed
+at the Talos cluster:
 
 ```bash
 export KUBECONFIG=/path/to/talos.kubeconfig
 ./bootstrap/install-argocd.sh
 ```
 
-This installs Argo CD and applies the `root` Application. In **Settings →
+This installs `argocd/argo-cd` using `deploy/argocd/values.yaml` (including
+`--enable-helm`) and applies the `root` Application. In **Settings →
 Repositories**, register `https://github.com/ricjuhnl/homelab.git` using a
 dedicated GitHub token scoped to this repo with **Contents: read-only**. Do not
 reuse a maintainer's write token or commit the repository credentials.
 
-Once Argo CD can read the repo, `root` tracks `main`, renders `apps/`, and
-automatically syncs the child Applications. The root and children have prune
-and self-heal enabled. Treat write access to `main` as cluster-admin access:
-restrict it to trusted operators and review changes before merging.
+Once Argo CD can read the repo, `root` tracks `main` and syncs `apps/`. The
+`argocd` child reconciles the already-installed resources using the same
+chart, release name, namespace and values. Once it is Synced/Healthy, change
+Argo CD through Git only; don't run Helm upgrades or uninstall the bootstrap
+release. Argo CD manages the resources, not Helm's release history. Keep the
+bootstrap chart pin in sync with `deploy/argocd/kustomization.yaml`.
+Treat write access to `main` as cluster-admin access and review changes before
+merging.
 
 ## Argo CD access
 
-- **URL:** `https://<node-ip>:30443` from the trusted LAN only; don't expose
+- **URL:** `https://<node-ip>:30443` from the trusted LAN only. Find the node's
+  LAN IP (`InternalIP`) with `kubectl get nodes -o wide`. Don't expose
   the NodePort to the internet. Alternatively run
   `kubectl -n argocd port-forward svc/argocd-server 8080:443` and open
-  `https://localhost:8080`. Verify the certificate before sending credentials.
+  `https://localhost:8080`. The default certificate is self-signed. Verify its
+  fingerprint before submitting credentials, or install a trusted certificate.
 - **User:** `admin`
 - **Initial password** (auto-generated, not in git):
   ```bash
@@ -61,15 +71,14 @@ restrict it to trusted operators and review changes before merging.
   ```
   Change the password after first login, then delete `argocd-initial-admin-secret`.
 
-> Argo CD manages its own release (`apps/argocd.yaml`). A bad change can't be
-> self-healed through the UI — roll back the commit or `helm rollback argocd`
-> from a node with kubectl access.
+> If Argo CD breaks, revert the bad commit first. If it cannot reconcile the
+> revert, recover from the last known-good checkout with the bootstrap script
+> and a working Talos kubeconfig.
 
 ## Add the next app
 
-1. `mkdir deploy/<app>` and put Kustomize manifests there (a
-   `kustomization.yaml` + your resources). For a Helm chart, skip this and go to
-   the Application.
+1. Make a `deploy/<app>/kustomization.yaml` with `resources` for plain manifests
+   or `helmCharts` and a `values.yaml` for a pinned Helm chart.
 2. Add `apps/<app>.yaml`:
    ```yaml
    apiVersion: argoproj.io/v1alpha1
@@ -82,12 +91,7 @@ restrict it to trusted operators and review changes before merging.
      source:
        repoURL: https://github.com/ricjuhnl/homelab.git
        targetRevision: main
-       path: deploy/<app>          # Kustomize source
-       # or for a Helm chart:
-       # repoURL: https://<chart-repo>
-       # chart: <name>
-       # targetRevision: <version>
-       # helm: { releaseName: <app>, values: | ... }
+       path: deploy/<app>
      destination:
        server: https://kubernetes.default.svc
        namespace: <app>
@@ -96,18 +100,23 @@ restrict it to trusted operators and review changes before merging.
        syncOptions: [CreateNamespace=true]
    ```
 3. Add `<app>.yaml` to `resources` in `apps/kustomization.yaml`.
-4. Run `kustomize build apps/` and, for Kustomize workloads,
-   `kustomize build deploy/<app>`. Merge to `main` to let Argo CD reconcile it.
+4. Render the root and workload (see Verification), then merge to `main`.
 
 ## Secrets (ESO, provider-agnostic)
 
-ESO core is installed with **no provider** — Bitwarden vs Vault is still open.
-The Vault and Bitwarden placeholders in `deploy/external-secrets/examples/`
-are not synced. After choosing a provider, configure its store, provision any
-bootstrap credentials out of band, and wire non-secret `ExternalSecret`
-manifests into the owning app. Keep kubeconfigs, tokens, and raw Kubernetes
-Secrets out of Git. `.gitignore` covers common local filenames, but does not
-inspect file contents or protect already tracked files.
+ESO installs only the operator, CRDs, webhook and certificate controller.
+The [provider and consumer examples](deploy/external-secrets/README.md) are
+not synced. Pick Bitwarden Secrets Manager or Vault, provision auth out of
+band, then enable the matching store and either an `ExternalSecret` or a
+`ClusterExternalSecret`. Keep the workload's Secret name and keys unchanged
+if switching providers.
+
+The [bootstrap Secret shapes](bootstrap/examples/bootstrap-secret.example.yaml)
+contain no credentials and must never be applied as-is. Provision the private
+repo credential and any initial provider credential manually; ESO cannot
+retrieve the credentials it needs to start. Use ESO for workload secrets once
+the store is ready. Argo CD generates its own initial admin credential; do not
+commit or replace it with a placeholder.
 
 ## Glance
 
@@ -118,6 +127,19 @@ edit it and commit — Glance hot-reloads, no restart. See
 for every widget type.
 
 ## Verification
+
+Run the local checks with Kustomize 5.8.3 and Helm 4.3.3 (the versions bundled
+with this Argo CD pin). Older Kustomize versions may require Helm 3.
+
+```bash
+kustomize build apps/
+kustomize build --enable-helm deploy/argocd/
+kustomize build --enable-helm deploy/external-secrets/
+kustomize build deploy/glance/
+bash -n bootstrap/install-argocd.sh
+```
+
+After bootstrap:
 
 ```bash
 kubectl -n argocd get applications          # all Healthy / Synced

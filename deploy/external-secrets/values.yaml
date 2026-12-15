@@ -1,0 +1,12 @@
+global:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+installCRDs: true
+crds:
+  annotations:
+    # Pruning a CRD would also delete the secrets-store definitions it contains.
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+bitwarden-sdk-server:
+  enabled: false

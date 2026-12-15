@@ -1,16 +1,18 @@
-# External Secrets Operator — secret provider onboarding
-#
-# The operator core is installed by `apps/external-secrets.yaml` with NO
-# provider configured. This is deliberate: the provider (Bitwarden vs Vault)
-# is still a decision. Once it's made:
-#
-#   1. Pick the matching example in `examples/` and adapt it.
-#   2. Create the credential Secret it references — by hand
-#        (`kubectl -n external-secrets create secret ...`) or, once a provider
-#        is live, via ESO itself. Never commit real credentials to this repo.
-#   3. Put the resulting SecretStore + ExternalSecret manifests in a synced
-#        location (e.g. a new `deploy/secrets/` with its own Application in
-#        `apps/`) so they are GitOps-managed from then on.
-#
-# Rule: the repo may contain the *shape* of secret references, never the
-# secret *values*.
+# External Secrets Operator: provider onboarding
+
+This Kustomization installs only the operator, its CRDs, webhook and certificate
+controller. `examples/` is deliberately not in a synced Kustomization.
+
+1. Choose one store template: [Vault](examples/vault.yaml) or
+   [Bitwarden Secrets Manager](examples/bitwarden.yaml). Configure provider auth
+   and access policy out of band. Do not commit credentials.
+2. Name the selected `ClusterSecretStore` `homelab` as shown, and review its
+   namespace restrictions before enabling it. Check the store reports `Ready`.
+3. Use [the consumer examples](examples/consumers.yaml) as alternatives. Use
+   `ExternalSecret` for one workload namespace or `ClusterExternalSecret` for
+   explicitly labelled namespaces. Replace remote references for the chosen
+   provider. Don't enable both to produce the same Secret in the same namespace.
+4. Wire only the completed, non-secret resources into a synced Kustomization
+   after ESO is healthy. Check `ExternalSecret` reports `Ready` and that the
+   target Secret exists, without dumping its data. To change providers later,
+   keep the target name and keys unchanged and update the store and remote refs.

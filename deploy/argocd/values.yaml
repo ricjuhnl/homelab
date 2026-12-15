@@ -1,0 +1,18 @@
+global:
+  # Talos has only tainted control-plane nodes.
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+configs:
+  cm:
+    kustomize.buildOptions: --enable-helm
+    application.resourceTrackingMethod: annotation
+  params:
+    server.insecure: false
+server:
+  ingress:
+    enabled: false
+  service:
+    type: NodePort
+    nodePortHttps: 30443

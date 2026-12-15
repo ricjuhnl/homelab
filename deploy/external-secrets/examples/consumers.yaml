@@ -1,0 +1,40 @@
+# EXAMPLES ONLY: choose ONE pattern. For Vault, use the key relative to the
+# KV mount and add remoteRef.property as needed. For Bitwarden, use a UUID.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: homelab-example
+  namespace: glance
+spec:
+  secretStoreRef:
+    name: homelab
+    kind: ClusterSecretStore
+  target:
+    name: homelab-example
+    creationPolicy: Owner
+  data:
+    - secretKey: example-value
+      remoteRef:
+        key: replace-me
+---
+apiVersion: external-secrets.io/v1
+kind: ClusterExternalSecret
+metadata:
+  name: homelab-example
+spec:
+  externalSecretName: homelab-example
+  namespaceSelectors:
+    - matchLabels:
+        homelab.io/eso-example: "enabled"
+  refreshTime: 1m
+  externalSecretSpec:
+    secretStoreRef:
+      name: homelab
+      kind: ClusterSecretStore
+    target:
+      name: homelab-example
+      creationPolicy: Owner
+    data:
+      - secretKey: example-value
+        remoteRef:
+          key: replace-me
