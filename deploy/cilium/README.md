@@ -391,16 +391,30 @@ Escalate immediately to the Talos/Omni cluster owner and Argo CD operator if API
 
 ## Roll back adoption: detach Argo CD, keep Cilium running
 
-This reverses **ownership only**, not a chart upgrade or CNI migration. Use it if the GitOps handoff itself must be undone. Capture the current Cilium render and its live object UIDs using the exact installed SHA:
+This reverses **ownership only**, not a chart upgrade or CNI migration. Use it if the GitOps handoff itself must be undone. Capture the render at the last successful sync SHA, not at current `main`. Run the following in the same shell you will use for the after-detach inventory. Stop if any command fails:
 
 ```bash
+detach_dir=$(mktemp -d)
 inventory() {
-  k get -f cilium-render.yaml -o go-template='{{range .items}}{{.kind}}{{"/"}}{{.metadata.namespace}}{{"/"}}{{.metadata.name}}{{" "}}{{.metadata.uid}}{{"\n"}}{{end}}' | sort
+  k get -f "$detach_dir/cilium.yaml" -o go-template='{{range .items}}{{.kind}}{{"/"}}{{.metadata.namespace}}{{"/"}}{{.metadata.name}}{{" "}}{{.metadata.uid}}{{"\n"}}{{end}}' | sort
 }
 set -o pipefail
-inventory > cilium-before.txt
-k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,FINALIZERS:.metadata.finalizers,OWNERS:.metadata.ownerReferences,AUTOMATED:.spec.syncPolicy.automated,OPERATION:.operation,DELETING:.metadata.deletionTimestamp'
+(
+  set -euo pipefail
+  test "$(k -n argocd get application cilium -o jsonpath='{.status.operationState.phase}')" = Succeeded
+  installed=$(k -n argocd get application cilium -o jsonpath='{.status.operationState.syncResult.revision}')
+  test -n "$installed"
+  git fetch origin main
+  git worktree add --detach "$detach_dir/repo" "$installed"
+  (cd "$detach_dir/repo" && kustomize build --enable-helm deploy/cilium) > "$detach_dir/cilium.yaml"
+  git worktree remove "$detach_dir/repo"
+  inventory > "$detach_dir/before.txt"
+  test -s "$detach_dir/before.txt"
+  k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,FINALIZERS:.metadata.finalizers,OWNERS:.metadata.ownerReferences,AUTOMATED:.spec.syncPolicy.automated,OPERATION:.operation,DELETING:.metadata.deletionTimestamp'
+)
 ```
+
+Expect 20 lines in `"$detach_dir/before.txt"` at the rollout baseline. Keep the directory until you have compared the before and after inventories.
 
 1. Expect root prune/self-heal enabled, `cilium` manual, and no child finalizer, owner reference, active operation or deletion timestamp. Stop if this is not true. `Delete=false` is not a substitute for confirming the absence of an Argo resource finalizer.[1]
 2. Remove only `- cilium.yaml` from [`apps/kustomization.yaml`](../../apps/kustomization.yaml) in the reviewed rollback commit. Leave `deploy/cilium` and the live objects alone. `kustomize build apps` must list `argocd`, `external-secrets`, `glance` but no `cilium` Application at the rollout baseline. Before merging, review root's diff: only the child Application should go away. Do **not** click cascade delete or sync the child with prune.
@@ -409,8 +423,7 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
    ```bash
    k -n argocd get application root -o jsonpath='{.status.sync.revision}{" "}{.status.sync.status}{"\n"}'
    k -n argocd get application cilium --ignore-not-found -o name
-   inventory > cilium-after.txt
-   diff -u cilium-before.txt cilium-after.txt
+   inventory > "$detach_dir/after.txt" && diff -u "$detach_dir/before.txt" "$detach_dir/after.txt"
    k -n kube-system get ds/cilium ds/cilium-envoy deploy/cilium-operator
    ```
 
