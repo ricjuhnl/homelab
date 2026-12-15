@@ -12,11 +12,11 @@ apps/                     # app-of-apps: ONE ArgoCD Application per workload
   argocd.yaml             #   Argo CD itself (Helm)
   external-secrets.yaml   #   ESO core (Helm, no provider yet)
   glance.yaml             #   Glance dashboard (Kustomize)
+  glance/                 #   Glance workload manifests and dashboard config
 bootstrap/
   root-app.yaml           # the single "root" Application (app-of-apps entry)
   install-argocd.sh       # one-time Argo CD install + root app apply
 deploy/
-  glance/                 # Glance: Namespace, ConfigMap, Deployment, Service
   external-secrets/
     examples/             # provider templates (vault / bitwarden) — not synced
 ```
@@ -26,7 +26,7 @@ single `root` `Application` (created once at bootstrap) points at `apps/` and
 materialises every child listed in `apps/kustomization.yaml`.
 Helm charts are consumed as Helm sources (`apps/argocd.yaml`,
 `apps/external-secrets.yaml`); plain workloads are Kustomize directories
-(`deploy/glance`).
+(`apps/glance`).
 
 ## Quick start (first time only)
 
@@ -67,7 +67,7 @@ restrict it to trusted operators and review changes before merging.
 
 ## Add the next app
 
-1. `mkdir deploy/<app>` and put Kustomize manifests there (a
+1. `mkdir apps/<app>` and put Kustomize manifests there (a
    `kustomization.yaml` + your resources). For a Helm chart, skip this and go to
    the Application.
 2. Add `apps/<app>.yaml`:
@@ -82,7 +82,7 @@ restrict it to trusted operators and review changes before merging.
      source:
        repoURL: https://github.com/ricjuhnl/homelab.git
        targetRevision: main
-       path: deploy/<app>          # Kustomize source
+       path: apps/<app>            # Kustomize source
        # or for a Helm chart:
        # repoURL: https://<chart-repo>
        # chart: <name>
@@ -97,7 +97,7 @@ restrict it to trusted operators and review changes before merging.
    ```
 3. Add `<app>.yaml` to `resources` in `apps/kustomization.yaml`.
 4. Run `kustomize build apps/` and, for Kustomize workloads,
-   `kustomize build deploy/<app>`. Merge to `main` to let Argo CD reconcile it.
+   `kustomize build apps/<app>`. Merge to `main` to let Argo CD reconcile it.
 
 ## Secrets (ESO, provider-agnostic)
 
@@ -111,11 +111,15 @@ inspect file contents or protect already tracked files.
 
 ## Glance
 
-Dashboard at `http://<node-ip>:30081` (or `kubectl -n glance port-forward
-svc/glance 8080:80`). Config is `deploy/glance/configmap.yaml` (`glance.yml`);
-edit it and commit — Glance hot-reloads, no restart. See
-[Glance's config docs](https://github.com/glanceapp/glance/blob/main/docs/configuration.md)
-for every widget type.
+Dashboard at `http://<node-ip>:30081` on the trusted LAN only (no login or TLS).
+Alternatively run `kubectl -n glance port-forward svc/glance 8080:80` and open
+`http://localhost:8080`.
+
+Edit `apps/glance/config.yaml`, run `kustomize build apps/glance`, then merge
+to `main`. Argo CD syncs the generated ConfigMap and rolls out a new Glance
+pod when the config changes. See [Glance's config docs](https://github.com/glanceapp/glance/blob/main/docs/configuration.md)
+for more widgets. If a widget needs a token later, start from an `ExternalSecret`
+placeholder (see above), not a value in `config.yaml`.
 
 ## Verification
 
