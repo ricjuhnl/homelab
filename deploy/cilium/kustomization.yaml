@@ -22,3 +22,9 @@ replacements:
           name: cilium-envoy-config
         fieldPaths:
           - data.[bootstrap-config.json]
+patches:
+  # l2-announcements-interface is not exposed as a chart value, so it is merged
+  # into the chart-rendered cilium-config. Captured from the live cilium-config
+  # (out-of-band edit, reconcile t_15a9d5f0); value-neutral (live already has
+  # this key).
+  - path: cilium-config-l2-patch.yaml
