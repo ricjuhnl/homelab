@@ -2,11 +2,18 @@
 
 ## Architecture and access
 
-Cilium 1.18.0 is the only CNI. `kubeProxyReplacement: false` leaves service and NodePort forwarding with Talos-managed kube-proxy in nftables mode. Cilium uses Kubernetes IPAM (pod CIDR `10.244.0.0/16`, service CIDR `10.96.0.0/12`), Talos-mounted cgroup v2, and no `SYS_MODULE` capability. The rollout had two Talos 1.14.5 control-plane nodes on Kubernetes v1.37.1: `talos-4o5-50m` (`192.168.0.116`) and `talos-ygs-p79` (`192.168.0.188`). The agent and Envoy run on both nodes, and the operator has two replicas. Do not apply these manifests to k3s.
+Cilium 1.18.0 is the only CNI. It provides pod networking and policy enforcement with VXLAN tunneling and Kubernetes IPAM (pod CIDR `10.244.0.0/16`; service CIDR `10.96.0.0/12`). `kubeProxyReplacement: false` leaves service and NodePort forwarding with Talos-managed kube-proxy in nftables mode. Cilium uses Talos-mounted cgroup v2 and does not request `SYS_MODULE`. The pinned chart and Talos overrides are in [`kustomization.yaml`](kustomization.yaml) and [`values-talos-homelab.yaml`](values-talos-homelab.yaml). Do not apply these manifests to k3s.
+
+The December 15, 2026 baseline was Kubernetes v1.37.1 on Talos v1.14.5. Both nodes have the `node-role.kubernetes.io/control-plane` label and `kubernetes.io/os=linux`. Both were Ready and untainted when checked; do not assume the taints stay absent after a reboot. The agent and Envoy run on both nodes and the operator has two replicas.
+
+| Node | LAN IP | Assigned pod CIDR |
+| --- | --- | --- |
+| `talos-4o5-50m` | `192.168.0.116` | `10.244.1.0/24` |
+| `talos-ygs-p79` | `192.168.0.188` | `10.244.0.0/24` |
 
 Omni owns first boot and Talos machine configuration. Argo CD root tracks `main:apps/` with automated prune and self-heal; it creates the child [`cilium`](../../apps/cilium.yaml) Application. The child tracks `main:deploy/cilium` and manually syncs the 20-object Kustomize/Helm render. It uses annotation tracking and server-side apply (SSA), with client-side apply migration, pruning and deletion disabled, shared-resource conflicts rejected, and **no cascade finalizer**. Argo CD does not own kube-proxy, the Hubble TLS Secrets (`kube-system/cilium-ca` and `kube-system/hubble-server-certs`), `cilium-secrets`, or Cilium CRDs/CRs. Helm is a renderer here, not a Cilium release manager.
 
-Run from the repo root in Bash; use Kustomize 5.8.3, Helm 4.3.3 and Python 3 with PyYAML for the render tests. Before any write, verify the Talos context, API access independent of pod networking, and both node identities:
+Run from the repo root in Bash with Git, Kustomize 5.8.3, Helm 4.3.3, a `kubectl` within one minor of the API server, and Python 3 with PyYAML for the render tests. Use authorized `omnictl` and `talosctl` for provisioning and node access. Ensure the renderer can reach `helm.cilium.io` and nodes can pull the rendered images. Before any write, verify the Talos context, API access independent of pod networking, and both node identities:
 
 ```bash
 export KUBECONFIG="$HOME/.kube/talos-homelab-kubeconfig.yaml" # or your Talos kubeconfig path
@@ -15,25 +22,61 @@ k() { kubectl --context "$ctx" --request-timeout=30s "$@"; }
 k config view --minify -o jsonpath='{.contexts[0].context.cluster}{"\n"}'
 k get --raw=/readyz; printf '\n'
 k get nodes -o wide
+k get nodes -l 'node-role.kubernetes.io/control-plane,kubernetes.io/os=linux' \
+  -o 'custom-columns=NODE:.metadata.name,PODCIDR:.spec.podCIDR,TAINTS:.spec.taints'
 ```
 
-Expect `ricjuh-talos-homelab`, `ok` and both nodes `Ready`. Confirm authorized Omni/Talos console or API access before an upgrade, not during the outage.
+Expect `ricjuh-talos-homelab`, `ok`, both nodes `Ready`, and the pod CIDRs above. If a node is tainted, verify the rendered workloads tolerate it rather than stripping the taint. Confirm authorized Omni/Talos console or API access before an upgrade, not during the outage.
+
+Inspect the host CNI configuration without changing it:
+
+```bash
+export TALOSCONFIG="$HOME/.kube/ricjuh-talos-homelab-talosconfig.yaml"
+for ip in 192.168.0.116 192.168.0.188; do
+  talosctl --context "$ctx" -n "$ip" ls /etc/cni/net.d
+  talosctl --context "$ctx" -n "$ip" read /etc/cni/net.d/05-cilium.conflist
+done
+```
+
+Expect `05-cilium.conflist` as the only config on both nodes, `cniVersion: 0.3.1`, CNI name `cilium`, and one plugin of type `cilium-cni`. Its configured log path is `/var/run/cilium/cilium-cni.log`. Stop if another active CNI configuration is present.
 
 ## Install on new Omni nodes
 
-```bash
-bundle_dir=$(mktemp -d)
-(umask 077; ./bootstrap/cilium.sh install > "$bundle_dir/cilium.yaml")
-```
-
-This renders a private first-boot bundle of 23 objects; it does not install into a running cluster. The bundle contains fresh TLS private keys. Keep it out of Git and logs. In the **new** cluster's Omni template, add `kubernetes.manifests` with `name: cilium`, `mode: one-time` and `file:` pointing at the bundle relative to the template. In `kubernetes.patches`, keep the patch deleting Talos's built-in `KubeFlannelCNIConfig` (`apiVersion: v1alpha1`, `kind: KubeFlannelCNIConfig`, `$patch: delete`). Leave kube-proxy enabled. From the template directory, validate and sync the reviewed template before provisioning the nodes:
+Use a private `template.yaml` for the **new** cluster and set `template_dir` to its absolute directory, outside Git. Confirm the Omni context and intended machine assignments. Render once next to the template; do not overwrite a successful bundle on a retry:
 
 ```bash
-omnictl cluster template validate -f template.yaml
-omnictl cluster template sync -f template.yaml
+bash tests/cilium.sh &&
+(umask 077; set -o noclobber; ./bootstrap/cilium.sh install > "$template_dir/cilium.yaml")
 ```
 
-Use the actual private template filename in place of `template.yaml`. After provisioning, check node and CNI readiness as below. Never reapply this bundle to an existing cluster: it would replace live TLS keys.
+Expect the render test to report 20 GitOps and 23 Omni objects. The install command only writes the first-boot bundle; that file contains fresh TLS private keys. Keep it out of Git and logs. Merge these keys into the template's `kind: Cluster` document; leave Talos kube-proxy enabled.[4]
+
+```yaml
+patches:
+  - name: disable-flannel
+    inline:
+      apiVersion: v1alpha1
+      kind: KubeFlannelCNIConfig
+      $patch: delete
+kubernetes:
+  manifests:
+    - name: cilium
+      mode: one-time
+      file: cilium.yaml
+```
+
+Validate offline, review the dry-run plan for the new cluster, then sync. Stop if the plan touches the serving cluster. Set `cluster_name` to the new template's cluster name:
+
+```bash
+omnictl config contexts
+omnictl cluster template validate -f "$template_dir/template.yaml"
+omnictl cluster template sync --dry-run -f "$template_dir/template.yaml"
+# Only after reviewing the plan and confirming the Omni context:
+omnictl cluster template sync -f "$template_dir/template.yaml"
+omnictl get clusterkubernetesmanifestsstatuses "$cluster_name"
+```
+
+On the production baseline, Omni reported `OUT OF SYNC 0` and `TOTAL MANIFESTS 23`. After provisioning, verify node and CNI readiness using the new cluster's kubeconfig and node addresses; the `bootstrap/cilium.sh` live verbs are specifically guarded for `ricjuh-talos-homelab`. Never reapply the first-boot bundle to an existing cluster: it contains replacement TLS keys.
 
 ## Adopt a running Omni install (initial rollout only)
 
@@ -55,11 +98,23 @@ Use the actual private template filename in place of `template.yaml`. After prov
 k -n argocd get applications
 k -n argocd get application cilium -o jsonpath='{.status.sync.revision}{" "}{.status.operationState.syncResult.revision}{" "}{.status.operationState.phase}{" "}{.status.operationState.finishedAt}{"\n"}'
 k -n kube-system get ds/cilium ds/cilium-envoy ds/kube-proxy deploy/cilium-operator deploy/coredns
-k -n kube-system get cm cilium-config -o jsonpath='{.data.kube-proxy-replacement}/{.data.ipam}{"\n"}'
-k -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg status --brief
+k get pods -n kube-system -o wide
+k -n kube-system get cm cilium-config -o jsonpath='{.data.kube-proxy-replacement}/{.data.ipam}/{.data.routing-mode}/{.data.tunnel-protocol}/{.data.cni-exclusive}{"\n"}'
+k get ciliumnodes
+k get ciliumendpoints -A
+agents=$(k -n kube-system get pods -l k8s-app=cilium -o name)
+for agent in $agents; do
+  printf '\n%s\n' "$agent"
+  k -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg version
+  k -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg status --brief
+  k -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg node list
+  k -n kube-system exec "$agent" -c cilium-agent -- cilium-dbg endpoint list
+done
 ```
 
-On December 15, 2026 the production adoption (Kanban `t_e9e42f50`) finished at `2026-12-15T11:11:21Z`: `Succeeded` at `96414ee0e7b5a29de857727d2339a5fe03d2b8bc`. All five apps (`argocd`, `cilium`, `external-secrets`, `glance`, `root`) were `Synced`/`Healthy`. The DaemonSets, operator and CoreDNS were each 2/2 ready. The ConfigMap returns `false/kubernetes`; the agent brief status returned `OK` in the runbook verification. After detach, expect only the four non-Cilium Applications until reattachment. Before declaring adoption complete, count tracked chart objects:
+Skip the Argo checks before first adoption. On December 15, 2026 the production adoption (Kanban `t_e9e42f50`) finished at `2026-12-15T11:11:21Z`: `Succeeded` at `96414ee0e7b5a29de857727d2339a5fe03d2b8bc`. All five apps (`argocd`, `cilium`, `external-secrets`, `glance`, `root`) were `Synced`/`Healthy`. Expect the DaemonSets, operator and CoreDNS each 2/2 ready, with their active pods Running. Check Deployment readiness rather than requiring old, terminated operator pods to be Running. The ConfigMap returned `false/kubernetes/tunnel/vxlan/true`.
+
+Use the bundled `cilium-dbg` commands for agent status, nodes and endpoints without installing a workstation CLI. Both agents returned Daemon `1.18.0` and status `OK`; each listed both nodes and the pod CIDRs above, with itself as `local`. Expect live endpoints to report `ready` and workload IPv4 addresses to belong to the respective node's pod CIDR. Endpoint IDs, pod names, and endpoint counts can change. After detach, expect only the four non-Cilium Applications until reattachment. Before declaring adoption complete, count tracked chart objects:
 
 ```bash
 kustomize build --enable-helm deploy/cilium > cilium-render.yaml
@@ -164,7 +219,17 @@ Repeat with `192.168.0.188` if affected. Check kubelet for CNI sandbox failures 
 
 ## Upgrade and version rollback
 
-Test upgrades and downgrades between supported versions in staging. Read the upstream Cilium upgrade/pre-flight and version-specific notes; do not skip minor versions or assume that a reverse chart diff undoes CRD/schema or new-feature changes.[3] Keep the chart pins in `kustomization.yaml` and `bootstrap/cilium.sh` in lockstep; run `bash tests/cilium.sh`. Save the known-good SHA and its rendered YAML outside the working tree before changing production. Plan any removal of obsolete objects or CRD migration separately. Do not use Helm to modify this installation.
+First compare the **currently deployed** chart revision to the live ConfigMap, not the upgrade candidate:
+
+```bash
+live_config=$(mktemp)
+k -n kube-system get cm cilium-config -o json > "$live_config" &&
+  python3 tests/cilium-render.py "$live_config"
+```
+
+At the initial adoption this comparison passed. The December 15, 2026 recheck found two live-only keys: `enable-l2-announcements: "true"` and `l2-announcements-interface: ens18`. Argo still reported `Synced`/`Healthy`, but the exact ConfigMap test returned `Live cilium-config data differs`. **Stop before an upgrade or version rollback** until the cluster owner has reviewed the live settings and either captured them in the recovery baseline or approved their removal. Do not infer L2 functionality from these keys: kube-proxy replacement remained disabled.
+
+Test upgrades and downgrades between supported versions in staging. Follow the target release's required pre-flight and version-specific notes; bring the current minor to its latest patch before moving one minor at a time. Review `upgradeCompatibility` for the original installed minor, and do not assume that a reverse chart diff undoes CRD/schema or new-feature changes.[3] Keep the chart pins in `kustomization.yaml` and `bootstrap/cilium.sh` in lockstep; run `bash tests/cilium.sh`. Save the known-good SHA and its rendered YAML outside the working tree before changing production. Plan any removal of obsolete objects or CRD migration separately. Do not use Helm to modify this installation.
 
 After merging the reviewed upgrade, check out that exact SHA. Hard-refresh and inspect the Argo diff as above, confirm API/console access and no in-flight operation, then during the maintenance window run:
 
@@ -224,17 +289,26 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
 
 ## Uninstall (retired cluster only)
 
-Never uninstall to roll back adoption or migrate an active cluster: Cilium is its only CNI. Evacuate workloads, confirm Omni will not reinstall Cilium, detach without cascade and verify the child is absent. Once the cluster is retired, with independent console/API access and the **last installed** revision checked out:
+Never uninstall to roll back adoption or migrate an active cluster: Cilium is its only CNI. If the cluster is being destroyed outright, retire it in Omni rather than deleting the CNI first. If chart removal is required as part of decommissioning, use this order with the retirement approval, independent console/API access and the **last installed** revision checked out:
 
-```bash
-k cordon talos-4o5-50m talos-ygs-p79
-./bootstrap/cilium.sh --context "$ctx" uninstall --cluster-retired
-```
+1. Move workloads and their data off the cluster. Verify cutover and backups before removing the old workloads; cordoning alone does not evacuate running pods. Review remaining pods with `k get pods -A -o wide`.
+2. Verify Omni will not rebootstrap Cilium on these nodes. Follow [detach without cascade](#roll-back-adoption-detach-argo-cd-keep-cilium-running) and verify that root no longer declares `cilium` and the child Application is absent. Keep the Kubernetes API and Talos access available.
+3. Cordon every node, verify `SchedulingDisabled`, then remove the chart resources only:
 
-Expect chart resource `deleted` lines; reruns ignore missing objects. The script refuses if the child still exists, any node is schedulable, or the render includes protected resources. Cilium CRDs/CRs, the TLS Secrets, `cilium-secrets`, and host CNI files/BPF state are not cleaned up. Reprovision or retire the nodes through Omni; do not repurpose them in place based on this uninstall alone.
+   ```bash
+   k cordon talos-4o5-50m talos-ygs-p79
+   k get nodes
+   # Continue only after every node shows SchedulingDisabled.
+   ./bootstrap/cilium.sh --context "$ctx" uninstall --cluster-retired
+   k -n kube-system get ds/cilium ds/cilium-envoy deploy/cilium-operator --ignore-not-found -o name
+   ```
+
+   Expect chart resource `deleted` lines and no output from the final check. Reruns ignore missing objects. The script refuses if the child still exists, any node is schedulable, or the render includes protected resources.
+4. Retire or reprovision the nodes through Omni. Chart removal does not clean up Cilium CRDs/CRs, TLS Secrets, `cilium-secrets`, host CNI files or BPF state. Do not repurpose these nodes in place based on this uninstall alone. This destructive sequence was not run on the serving cluster.
 
 ## Sources
 
 [1] https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion
 [2] https://kubernetes.io/docs/reference/using-api/api-concepts
 [3] https://docs.cilium.io/en/v1.18/operations/upgrade
+[4] https://docs.siderolabs.com/kubernetes-guides/cni/deploying-cilium
