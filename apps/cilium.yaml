@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cilium
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ricjuhnl/homelab.git
+    targetRevision: main
+    path: deploy/cilium
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  # Removing an automated app or pruning its resources could cut off networking.
+  syncPolicy:
+    syncOptions:
+      - ServerSideApply=true
+      - ClientSideApplyMigration=false
+      - FailOnSharedResource=true
+      - Prune=false
+      - Delete=false

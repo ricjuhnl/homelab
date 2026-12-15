@@ -3,10 +3,11 @@
 # directory. Rendering it creates one child Application per workload below.
 #
 # To add a new app: drop a new <app>.yaml Application manifest here and add it
-# to `resources`. ArgoCD will create and sync it automatically.
+# to `resources`. The root creates it; each child controls its own sync policy.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - argocd.yaml
   - external-secrets.yaml
   - glance.yaml
+  - cilium.yaml
