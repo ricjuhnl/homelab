@@ -4,6 +4,9 @@ kind: Kustomization
 namespace: glance
 resources:
   - namespace.yaml
-  - configmap.yaml
   - deployment.yaml
   - service.yaml
+configMapGenerator:
+  - name: glance-config
+    files:
+      - glance.yml=config.yaml

@@ -1,0 +1,17 @@
+pages:
+  - name: Home
+    columns:
+      - size: small
+        widgets:
+          - type: calendar
+            first-day-of-week: monday
+      - size: full
+        widgets:
+          - type: bookmarks
+            groups:
+              - title: Homelab docs
+                links:
+                  - title: Glance configuration
+                    url: https://github.com/glanceapp/glance/blob/main/docs/configuration.md
+                  - title: Kubernetes documentation
+                    url: https://kubernetes.io/docs/

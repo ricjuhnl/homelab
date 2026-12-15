@@ -1,6 +1,6 @@
 # homelab — GitOps for the `talos-homelab` cluster
 
-Deployment repo for the single-node Talos cluster (`talos-homelab`, Omni
+Deployment repo for the Talos cluster (`talos-homelab`, Omni
 eu-central-2). Stack: **Argo CD** (GitOps) + **Helm** (charts) + **Kustomize**
 (composition) + **External Secrets Operator** (secrets, provider-agnostic).
 
@@ -12,13 +12,13 @@ apps/                     # app-of-apps: ONE ArgoCD Application per workload
   argocd.yaml             #   Argo CD itself
   external-secrets.yaml   #   ESO core, no provider yet
   glance.yaml             #   Glance dashboard (Kustomize)
+  glance/                 #   Glance workload manifests and dashboard config
 bootstrap/
   root-app.yaml           # the single "root" Application (app-of-apps entry)
   install-argocd.sh       # one-time Argo CD install + root app apply
   examples/               # bootstrap Secret shapes — never synced
 deploy/
   argocd/                 # pinned argo-cd chart + Helm values
-  glance/                 # Glance: Namespace, ConfigMap, Deployment, Service
   external-secrets/       # pinned external-secrets chart + Helm values
     examples/             # provider templates (vault / bitwarden) — not synced
 ```
@@ -26,7 +26,7 @@ deploy/
 **Pattern (app-of-apps).** One `Application` per workload lives in `apps/`. A
 single `root` `Application` (created once at bootstrap) points at `apps/` and
 materialises every child listed in `apps/kustomization.yaml`.
-Each Application points to a Kustomize directory under `deploy/`. Argo CD's
+Each Application points to its own Kustomize directory. Argo CD's
 repo-server uses `--enable-helm` to render the pinned charts in `helmCharts`.
 It needs network access to the Git repo and the chart repositories.
 
@@ -41,8 +41,9 @@ export KUBECONFIG=/path/to/talos.kubeconfig
 ```
 
 This installs `argocd/argo-cd` using `deploy/argocd/values.yaml` (including
-`--enable-helm`) and applies the `root` Application. In **Settings →
-Repositories**, register `https://github.com/ricjuhnl/homelab.git` using a
+`--enable-helm`) and applies the `root` Application. If the repo is private,
+register `https://github.com/ricjuhnl/homelab.git` in **Settings →
+Repositories** using a
 dedicated GitHub token scoped to this repo with **Contents: read-only**. Do not
 reuse a maintainer's write token or commit the repository credentials.
 
@@ -120,11 +121,15 @@ commit or replace it with a placeholder.
 
 ## Glance
 
-Dashboard at `http://<node-ip>:30081` (or `kubectl -n glance port-forward
-svc/glance 8080:80`). Config is `deploy/glance/configmap.yaml` (`glance.yml`);
-edit it and commit — Glance hot-reloads, no restart. See
-[Glance's config docs](https://github.com/glanceapp/glance/blob/main/docs/configuration.md)
-for every widget type.
+Dashboard at `http://<node-ip>:30081` on the trusted LAN only (no login or TLS).
+Alternatively run `kubectl -n glance port-forward svc/glance 8080:80` and open
+`http://localhost:8080`.
+
+Edit `apps/glance/config.yaml`, run `kustomize build apps/glance`, then merge
+to `main`. Argo CD syncs the generated ConfigMap and rolls out a new Glance
+pod when the config changes. See [Glance's config docs](https://github.com/glanceapp/glance/blob/main/docs/configuration.md)
+for more widgets. If a widget needs a token later, start from an `ExternalSecret`
+placeholder (see above), not a value in `config.yaml`.
 
 ## Verification
 
@@ -135,7 +140,7 @@ with this Argo CD pin). Older Kustomize versions may require Helm 3.
 kustomize build apps/
 kustomize build --enable-helm deploy/argocd/
 kustomize build --enable-helm deploy/external-secrets/
-kustomize build deploy/glance/
+kustomize build apps/glance/
 bash -n bootstrap/install-argocd.sh
 ```
 

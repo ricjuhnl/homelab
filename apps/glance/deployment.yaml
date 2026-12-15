@@ -21,12 +21,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-          # Glance's entrypoint is: /app/glance --config /app/config/glance.yml
-          # so the ConfigMap key must be mounted as that exact file (subPath).
           volumeMounts:
             - name: config
-              mountPath: /app/config/glance.yml
-              subPath: glance.yml
+              mountPath: /app/config
+              readOnly: true
           readinessProbe:
             httpGet:
               path: /
