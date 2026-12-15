@@ -1,0 +1,52 @@
+# Reviewed bundle values (t_ba9e8f59) plus the Talos service/scheduling bits.
+#
+# LoadBalancer: a CiliumLoadBalancerIPPool + L2 announcement provide a
+# LAN-reachable VIP (192.168.0.120) for the homelab-edge Gateway.
+service:
+  spec:
+    type: LoadBalancer
+tolerations:
+  - key: node-role.kubernetes.io/control-plane
+    operator: Exists
+    effect: NoSchedule
+# No Kubernetes Ingress provider: this cluster routes through the Gateway API
+# only (explicit GatewayClass homelab-traefik, HTTPS:443 listeners).
+ingressClass:
+  enabled: false
+ingressRoute:
+  dashboard:
+    enabled: false
+gateway:
+  enabled: false
+gatewayClass:
+  enabled: false
+providers:
+  kubernetesIngress:
+    enabled: false
+  kubernetesIngressNGINX:
+    enabled: false
+  kubernetesGateway:
+    enabled: true
+    gatewayClass: homelab-traefik
+    crossProviderNamespaces: [traefik]
+  kubernetesCRD:
+    enabled: true
+    namespaces: [traefik]
+    labelSelector: app.kubernetes.io/part-of=homelab-edge
+    crossProviderNamespaces: [""]
+api:
+  dashboard: true
+ports:
+  web:
+    enabled: false
+  traefik:
+    expose:
+      default: false
+  websecure:
+    port: 443
+# Pod-scoped unprivileged port threshold so the container can bind 443 without
+# adding capabilities (matches Gateway, container and Service ports).
+podSecurityContext:
+  sysctls:
+    - name: net.ipv4.ip_unprivileged_port_start
+      value: "443"

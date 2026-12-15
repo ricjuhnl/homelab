@@ -9,4 +9,7 @@ kind: Kustomization
 resources:
   - argocd.yaml
   - external-secrets.yaml
+  - gateway-api.yaml
+  - cert-manager.yaml
+  - traefik.yaml
   - glance.yaml

@@ -1,0 +1,10 @@
+global:
+  # cert-manager >= 1.8 requires an explicit leader-election namespace.
+  leaderElection:
+    namespace: cert-manager
+  # Talos has no worker nodes yet; the control-plane NoSchedule taint is
+  # expected to be re-applied by the cluster template on reboot.
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule

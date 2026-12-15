@@ -11,6 +11,10 @@ apps/                     # app-of-apps: ONE ArgoCD Application per workload
   kustomization.yaml      #   lists the Applications (consumed by the root app)
   argocd.yaml             #   Argo CD itself
   external-secrets.yaml   #   ESO core, no provider yet
+  gateway-api.yaml        #   Gateway API v1.7.0 CRDs (standard channel)
+  cert-manager.yaml       #   cert-manager (pinned chart)
+  traefik.yaml            #   Traefik as the Gateway API implementation
+  homelab-edge.yaml       #   Gateway, issuer, certificates, dashboard route
   glance.yaml             #   Glance dashboard (Kustomize)
   glance/                 #   Glance workload manifests and dashboard config
 bootstrap/
@@ -21,6 +25,10 @@ deploy/
   argocd/                 # pinned argo-cd chart + Helm values
   external-secrets/       # pinned external-secrets chart + Helm values
     examples/             # provider templates (vault / bitwarden) — not synced
+  gateway-api/            # upstream Gateway API standard-install v1.7.0
+  cert-manager/           # pinned cert-manager chart + Helm values
+  traefik/                # pinned traefik chart + Gateway API values
+  homelab-edge/           # GatewayClass/Gateway/issuer/certs/dashboard route
 ```
 
 **Pattern (app-of-apps).** One `Application` per workload lives in `apps/`. A
@@ -140,6 +148,10 @@ with this Argo CD pin). Older Kustomize versions may require Helm 3.
 kustomize build apps/
 kustomize build --enable-helm deploy/argocd/
 kustomize build --enable-helm deploy/external-secrets/
+kustomize build deploy/gateway-api/
+kustomize build --enable-helm deploy/cert-manager/
+kustomize build --enable-helm deploy/traefik/
+kustomize build deploy/homelab-edge/
 kustomize build apps/glance/
 bash -n bootstrap/install-argocd.sh
 ```
@@ -153,11 +165,45 @@ kubectl -n glance get pods,svc              # Glance Running
 curl -sI http://<node-ip>:30081            # Glance reachable
 ```
 
+## Edge (Gateway API)
+
+The edge is the Gateway API, not the Kubernetes Ingress: Traefik (chart
+43.2.0, Proxy v3.8.1) runs with only the Gateway API + CRD providers enabled
+and serves the `traefik/homelab-edge` Gateway. `deploy/homelab-edge` carries
+the explicit `GatewayClass homelab-traefik`, the Gateway with seven HTTPS:443
+listeners (one per host, `certificateRefs` in namespace `traefik`), the
+`homelab-letsencrypt` ClusterIssuer (Let's Encrypt DNS-01 via Cloudflare) and
+the seven matching Certificates.
+
+The Traefik dashboard is reachable through the Gateway at
+`https://traefik.lab.ricjuh.com/dashboard/` (basicAuth middleware
+`traefik/dashboard-auth`). The dashboard and all `*.lab.ricjuh.com` hosts stay
+off any public tunnel; only the two public hosts (`nginx.ricjuh.com`,
+`forge.ricjuh.com`) are meant for the Cloudflare tunnel later.
+
+**LoadBalancer:** the `traefik` Service is `LoadBalancer`. A live
+`CiliumLoadBalancerIPPool` (192.168.0.120/32) plus L2 announcement
+(`enable-l2-announcements` in `kube-system/cilium-config`, applied out of band
+with the Cilium config that came from the old repo) make the VIP
+LAN-reachable.
+
+**Held routes:** only `routes/traefik.yaml` is active. The other six routes
+(grafana, nginx, nginx-public, forgejo, forgejo-public, headlamp) are in the
+reviewed bundle (kanban t_ba9e8f59) and land in `deploy/homelab-edge/routes/`
+only once their backend namespaces exist here. Forgejo additionally waits for
+the database migration; Headlamp until it is restored with a Deployment.
+
+**Edge secrets (live only, never in git):**
+- `cert-manager/cloudflare-api-token-secret` — key `api-token`, a Cloudflare
+  token scoped to DNS edit + zone read for `ricjuh.com` (the issuer uses it).
+- `traefik/dashboard-users` — key `users`, one bcrypt htpasswd line per user.
+
 ## Follow-ups (out of scope here)
 
-- **Cilium** is the running CNI (installed from the old repo). Optionally adopt
-  it under this repo's management; left untouched here.
+- **Cilium** is the running CNI (installed from the old repo). The LB pool +
+  L2 announcement were applied out of band; optionally adopt Cilium under this
+  repo's management.
 - Candidate workloads to migrate to this cluster: review the Docker hosts
   (Unraid `192.168.0.101`, HP Docker `192.168.0.105`).
-- Argo CD / Glance are exposed via NodePort; add an ingress + cert-manager for
-  named hosts / TLS when needed.
+- Migrate the six held app backends (grafana, nginx, forgejo, headlamp) and
+  then activate their routes; cutover of DNS/tunnel origin is a separate step.
