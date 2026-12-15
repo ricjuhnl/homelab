@@ -1,7 +1,17 @@
 # Local / generated
 *.kubeconfig
+kubeconfig
+kubeconfig.*
 talosconfig
 .env
+.env.*
+!.env.example
+.git-credentials
+.netrc
+credentials/
+secrets/
+secret.yaml
+secret.yml
 *.local.yaml
 .DS_Store
 

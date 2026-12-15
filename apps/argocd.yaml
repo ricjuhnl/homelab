@@ -30,14 +30,13 @@ spec:
           domain: talos.local
         server:
           # No ingress controller on this cluster: expose the UI over a
-          # NodePort. Reach it at http://<node-ip>:30080 (or port-forward).
+          # NodePort. Use the HTTPS port on the trusted LAN or port-forward.
           ingress:
             enabled: false
           service:
             type: NodePort
             nodePortHttp: 30080
-            # HTTPS NodePort left at chart default (30443) — only needed if you
-            # point a real certificate/TLS termination at it later.
+            # HTTPS NodePort left at chart default (30443).
   destination:
     server: https://kubernetes.default.svc
     namespace: argocd

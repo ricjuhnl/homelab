@@ -23,7 +23,7 @@ deploy/
 
 **Pattern (app-of-apps).** One `Application` per workload lives in `apps/`. A
 single `root` `Application` (created once at bootstrap) points at `apps/` and
-materialises every child. Adding a workload = add a file to `apps/` and commit.
+materialises every child listed in `apps/kustomization.yaml`.
 Helm charts are consumed as Helm sources (`apps/argocd.yaml`,
 `apps/external-secrets.yaml`); plain workloads are Kustomize directories
 (`deploy/glance`).
@@ -37,30 +37,29 @@ export KUBECONFIG=/path/to/talos.kubeconfig
 ./bootstrap/install-argocd.sh
 ```
 
-This installs Argo CD (NodePort UI), applies the `root` Application, and Argo CD
-then syncs the rest (ESO, Glance, its own release) from this repo.
+This installs Argo CD and applies the `root` Application. In **Settings →
+Repositories**, register `https://github.com/ricjuhnl/homelab.git` using a
+dedicated GitHub token scoped to this repo with **Contents: read-only**. Do not
+reuse a maintainer's write token or commit the repository credentials.
 
-Give Argo CD read access to this repo (a GitHub PAT — not committed here):
-
-```bash
-argocd repo add https://github.com/ricjuhnl/homelab.git \
-  --username ricjuhnl --password "<PAT>" --name github-homelab
-```
-
-(or Settings → Repositories in the UI).
+Once Argo CD can read the repo, `root` tracks `main`, renders `apps/`, and
+automatically syncs the child Applications. The root and children have prune
+and self-heal enabled. Treat write access to `main` as cluster-admin access:
+restrict it to trusted operators and review changes before merging.
 
 ## Argo CD access
 
-- **URL:** `http://<node-ip>:30080` — node IP from `kubectl get nodes -o wide`.
-  (No ingress on the cluster; quick local alt:
-  `kubectl -n argocd port-forward svc/argocd-server 8080:80` → `http://localhost:8080`.)
+- **URL:** `https://<node-ip>:30443` from the trusted LAN only; don't expose
+  the NodePort to the internet. Alternatively run
+  `kubectl -n argocd port-forward svc/argocd-server 8080:443` and open
+  `https://localhost:8080`. Verify the certificate before sending credentials.
 - **User:** `admin`
 - **Initial password** (auto-generated, not in git):
   ```bash
-  kubectl -n argocd get secret argocd-admin-password \
+  kubectl -n argocd get secret argocd-initial-admin-secret \
     -o jsonpath='{.data.password}' | base64 -d
   ```
-  You'll be prompted to set a new password on first login.
+  Change the password after first login, then delete `argocd-initial-admin-secret`.
 
 > Argo CD manages its own release (`apps/argocd.yaml`). A bad change can't be
 > self-healed through the UI — roll back the commit or `helm rollback argocd`
@@ -97,16 +96,18 @@ argocd repo add https://github.com/ricjuhnl/homelab.git \
        syncOptions: [CreateNamespace=true]
    ```
 3. Add `<app>.yaml` to `resources` in `apps/kustomization.yaml`.
-4. Commit → the `root` app creates the Application → it syncs automatically.
+4. Run `kustomize build apps/` and, for Kustomize workloads,
+   `kustomize build deploy/<app>`. Merge to `main` to let Argo CD reconcile it.
 
 ## Secrets (ESO, provider-agnostic)
 
 ESO core is installed with **no provider** — Bitwarden vs Vault is still open.
-When decided: start from `deploy/external-secrets/examples/` (Vault or
-Bitwarden), fill in the store, and create the referenced credential Secret by
-hand or via ESO. **Never commit real credentials to this repo.** Glance's
-optional GitHub token (raises the anonymous API limit) is a good first
-`ExternalSecret` to wire up.
+The Vault and Bitwarden placeholders in `deploy/external-secrets/examples/`
+are not synced. After choosing a provider, configure its store, provision any
+bootstrap credentials out of band, and wire non-secret `ExternalSecret`
+manifests into the owning app. Keep kubeconfigs, tokens, and raw Kubernetes
+Secrets out of Git. `.gitignore` covers common local filenames, but does not
+inspect file contents or protect already tracked files.
 
 ## Glance
 

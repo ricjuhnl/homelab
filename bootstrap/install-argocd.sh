@@ -54,18 +54,15 @@ kubectl apply -f "${REPO_ROOT}/bootstrap/root-app.yaml"
 NODE_IP="$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' | awk '{print $1}')"
 echo
 echo "============================================================================"
-echo "Bootstrap complete. Argo CD is now GitOps-managed from this repo."
+echo "Bootstrap complete. The root application can sync once repo access is configured."
 echo
-echo "  UI:            http://${NODE_IP:-<node-ip>}:30080"
+echo "  UI (LAN):      https://${NODE_IP:-<node-ip>}:30443"
 echo "  Admin user:    admin"
-echo "  Admin pass:    kubectl -n argocd get secret argocd-admin-password \\"
+echo "  Admin pass:    kubectl -n argocd get secret argocd-initial-admin-secret \\"
 echo "                    -o jsonpath='{.data.password}' | base64 -d"
-echo "  First login:   set a new password when prompted (stored outside git)."
+echo "  First login:   change the initial password (stored outside git)."
 echo
 echo "  Verify:        kubectl -n argocd get applications"
 echo "============================================================================"
 echo
-echo "Next: give Argo CD read access to the GitHub repo (a PAT), e.g.:"
-echo "  argocd repo add https://github.com/ricjuhnl/homelab.git \\"
-echo "    --username ricjuhnl --password \"<PAT>\" --name github-homelab"
-echo "(or add the repo/creds in the Argo CD UI: Settings -> Repositories)."
+echo "Next: register the GitHub repo with a read-only token in Settings -> Repositories."
