@@ -151,20 +151,93 @@ Read logs from both nodes. For a restarted container add `--previous` to a pod-s
 - **Pod IP works but DNS/service/NodePort fails:** test the FQDN and direct pod IP separately; check CoreDNS readiness and `k get endpointslices -A`. Short-name BusyBox `nslookup` can mislead; use FQDNs and a real application request. For NodePort, check `k -n kube-system get cm -l k8s-app=kube-proxy -o go-template='{{range .items}}{{index .data "config.conf"}}{{end}}'` for `mode: nftables`, then test both node IPs. Do not switch on Cilium kube-proxy replacement to troubleshoot.
 - **Argo sync blocked:** check compared SHA, operation phase, controller log and repo-server render errors. Use the pinned tools (`helm version -c` errors are a Kustomize/Helm mismatch). Treat an unexpected diff or shared-resource conflict as a stop, not a reason to force or prune.
 
-On Talos, pod logs are under `/var/log/pods/kube-system_<pod>_<uid>/<container>/` on the node. If the Kubernetes log API is unavailable, use an authorized Talos endpoint (or Omni console if API access is lost):
+### Identify the affected node and datapath
+
+```bash
+k -n kube-system get pods -l k8s-app=cilium -o wide
+for node in talos-4o5-50m talos-ygs-p79; do
+  pod=$(k -n kube-system get pods -l k8s-app=cilium \
+    --field-selector "spec.nodeName=$node,status.phase=Running" -o jsonpath='{.items[0].metadata.name}')
+  printf '\n%s: %s\n' "$node" "$pod"
+  k -n kube-system exec "$pod" -c cilium-agent -- cilium-dbg status --brief
+  k -n kube-system exec "$pod" -c cilium-agent -- cilium-dbg node list
+  k -n kube-system exec "$pod" -c cilium-agent -- cilium-health status
+done
+```
+
+Expect `OK` on both agents, both nodes in each node list, and a fresh `Cluster health: 2/2 reachable` with `1/1` for each host and endpoint. `cilium-health` shows the last probe, not a live application request.[6] A failed or empty pod lookup is not healthy. Use `k -n kube-system describe pod "$pod"` and `k -n kube-system logs "$pod" -c cilium-agent --previous` on the failed pod (the latter requires a terminated previous container). Inspect image pulls, mounts, BPF errors and the failing init container with `-c` and its name from `describe`.
+
+- **`FailedCreatePodSandBox`:** compare the affected node's CNI config, plugin, CRI and kubelet logs below. If `.spec.podCIDR` is missing, investigate node CIDR allocation before touching Cilium. If `05-cilium.conflist` is missing or the plugin cannot reach its agent, inspect the agent's init containers and readiness. Do not copy host CNI files between nodes.
+- **Cross-node reachability/policy failure:** if only remote endpoints fail, compare both agents' `cilium-health status --verbose` and the node routes/underlay before changing policy. If agents and health probes are both green, check the affected workload's endpoint (`cilium-dbg endpoint list` from its node's agent) and applicable policies (`k get networkpolicies,ciliumnetworkpolicies -A`; `k get ciliumclusterwidenetworkpolicies`). Check access against the intended policy, not by disabling it.
+
+### Where the logs are
+
+| Source | Where to read it |
+| --- | --- |
+| Agent, Envoy, operator and Cilium init containers | Container stdout/stderr via `kubectl logs`. On the node: `/var/log/pods/kube-system_<pod>_<uid>/<container>/` for CRI log files; also check `/var/log/containers/` for the node's container log links. Kubernetes exposes only the latest log file via `kubectl logs`.[4] |
+| CNI plugin (`ADD`/`DEL`), per node | `/var/run/cilium/cilium-cni.log`, set by `/etc/cni/net.d/05-cilium.conflist` on both Talos nodes. This is separate from the agent container log. Collect it before a reboot. |
+| Talos kubelet/runtime/kernel | `/var/log/kubelet.log`, `/var/log/cri.log`, `/var/log/containerd.log` and `/var/log/kernel.log`; use `talosctl logs` and `talosctl dmesg`. Talos does not use systemd/journald. |
+| Other **systemd** Kubernetes hosts (not this cluster) | Kubelet/containerd service logs typically go to journald: `sudo journalctl -u kubelet -u containerd --since '40 minutes ago'`. This does not replace container or plugin logs.[4] |
+
+Use the node that hosted the failing pod. If Kubernetes logging is unavailable, go directly to Talos, or use the Omni console if Talos API access is lost:
 
 ```bash
 export TALOSCONFIG="$HOME/.kube/ricjuh-talos-homelab-talosconfig.yaml"
-talosctl --context "$ctx" -n 192.168.0.116 ls /var/log/pods
-talosctl --context "$ctx" -n 192.168.0.116 logs kubelet --tail 100
-talosctl --context "$ctx" -n 192.168.0.116 dmesg
+t() { talosctl --context "$ctx" "$@"; }
+for ip in 192.168.0.116 192.168.0.188; do
+  t -n "$ip" ls /var/log/pods
+  t -n "$ip" ls /var/log/containers
+  t -n "$ip" read /etc/cni/net.d/05-cilium.conflist
+  t -n "$ip" read /var/run/cilium/cilium-cni.log | tail -n 100
+  t -n "$ip" logs kubelet --tail 100
+  t -n "$ip" logs cri --tail 100
+  t -n "$ip" dmesg | tail -n 100
+done
 ```
 
-Repeat with `192.168.0.188` if affected. Check kubelet for CNI sandbox failures and kernel logs for BPF or mount errors. Redact Secrets, tokens and sensitive addresses before sharing logs.
+Expect the config to name `cilium-cni` and its log path on both nodes, with no recurring sandbox setup failures around the incident time. If the Kubernetes API is down, use `t -n "$ip" ls /var/log/pods` to find the pod/UID directory, then `t -n "$ip" ls` on the specific container directory and `t -n "$ip" read` on the file printed by `ls`. Collect logs for the incident window (including previous containers and rotated files where available); redact before sharing.
 
 ## Upgrade and version rollback
 
-Test upgrades and downgrades between supported versions in staging. Read the upstream Cilium upgrade/pre-flight and version-specific notes; do not skip minor versions or assume that a reverse chart diff undoes CRD/schema or new-feature changes.[3] Keep the chart pins in `kustomization.yaml` and `bootstrap/cilium.sh` in lockstep; run `bash tests/cilium.sh`. Save the known-good SHA and its rendered YAML outside the working tree before changing production. Plan any removal of obsolete objects or CRD migration separately. Do not use Helm to modify this installation.
+Test upgrades and downgrades between supported versions in staging. Read the upstream Cilium upgrade/pre-flight and version-specific notes; do not skip minor versions or assume that a reverse chart diff undoes CRD/schema or new-feature changes.[3] Keep the chart pins in `kustomization.yaml` and `bootstrap/cilium.sh` in lockstep; run `bash tests/cilium.sh`. Plan any removal of obsolete objects or CRD migration separately. Do not use Helm to modify this installation.
+
+### Capture the known-good state before the change
+
+Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage; the snapshot contains Kubernetes Secrets. Stop if anything fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
+
+```bash
+backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
+(
+  set -euo pipefail
+  umask 077
+  test -d "$backup"
+  test "$(k -n argocd get application cilium -o jsonpath='{.status.sync.status}/{.status.health.status}')" = Synced/Healthy
+  operation=$(k -n argocd get application cilium -o jsonpath='{.operation}')
+  test -z "$operation"
+  known_good=$(k -n argocd get application cilium -o jsonpath='{.status.sync.revision}')
+  test -n "$known_good"
+  git fetch origin main
+  git worktree add --detach "$backup/repo" "$known_good"
+  (cd "$backup/repo" && kustomize build --enable-helm deploy/cilium) > "$backup/cilium.yaml"
+  git worktree remove "$backup/repo"
+  printf '%s\n' "$known_good" > "$backup/revision"
+  k -n argocd get application root cilium -o yaml > "$backup/applications.yaml"
+  k -n kube-system get cm cilium-config -o yaml > "$backup/cilium-config.yaml"
+  k -n kube-system get ds/cilium ds/cilium-envoy deploy/cilium-operator \
+    -o custom-columns='NAME:.metadata.name,IMAGES:.spec.template.spec.containers[*].image' > "$backup/images.txt"
+  for ip in 192.168.0.116 192.168.0.188; do
+    t -n "$ip" service etcd
+    t -n "$ip" read /etc/cni/net.d/05-cilium.conflist > "$backup/cni-$ip.conflist"
+  done
+  t -n 192.168.0.116 etcd snapshot "$backup/etcd.snapshot"
+  test -s "$backup/etcd.snapshot"
+  (cd "$backup" && sha256sum etcd.snapshot cilium.yaml > SHA256SUMS && sha256sum -c SHA256SUMS)
+) && printf 'Verified rollback backup: %s\n' "$backup"
+```
+
+Expect both etcd services healthy, a nonempty snapshot and two checksum `OK` lines.[5] Transfer the directory to approved encrypted off-host storage, verify `sha256sum -c SHA256SUMS` there, and record its location and revision in the change record without attaching the files. Preserve the matching private Omni template, patches and machine-configuration backup in the same restricted backup system. The snapshot is **cluster disaster recovery only**, not a Cilium rollback step. Do not restore it (or copy the captured `.conflist` files back) for a failed chart update.
+
+### Deploy the reviewed upgrade
 
 After merging the reviewed upgrade, check out that exact SHA. Hard-refresh and inspect the Argo diff as above, confirm API/console access and no in-flight operation, then during the maintenance window run:
 
@@ -172,7 +245,41 @@ After merging the reviewed upgrade, check out that exact SHA. Hard-refresh and i
 ./bootstrap/cilium.sh --context "$ctx" upgrade "$(git rev-parse HEAD)"
 ```
 
-Expect the same `Sync requested` acknowledgment. Stop or roll back if sync fails or Cilium, pod scheduling, DNS, policy or service traffic regresses. Wait for `Succeeded` at the requested SHA and rerun the verification checks. For a **compatible version/config rollback**, revert just the bad Cilium change on a branch off `main` (`git revert <bad-commit>` for a normal commit; use `git revert -m 1 <bad-merge>` only after checking parent 1 and the complete diff). If mixed with unrelated changes, restore only the reviewed chart, values and matching bootstrap pin from the last good revision. Merge the reviewed revert, refresh, check out the **new revert SHA**, inspect the reverse diff and run the same `upgrade` command. It accepts a reviewed non-empty SSA diff but will refuse to sync if the live health checks fail. Do not run Helm rollback or roll back only the DaemonSet.
+Expect the same `Sync requested` acknowledgment. Stop or roll back if sync fails or Cilium, pod scheduling, DNS, policy or service traffic regresses. Wait for `Succeeded` at the requested SHA and rerun the verification checks.
+
+### Restore the previous chart and values through Git
+
+For a **compatible version/config rollback** of the current layout, use the saved backup path in `backup` (in a new shell, set it to the path recorded above). Start from a clean working tree:
+
+```bash
+(
+  set -euo pipefail
+  test -z "$(git status --porcelain)"
+  known_good=$(<"$backup/revision")
+  (cd "$backup" && sha256sum -c SHA256SUMS)
+  git fetch origin main
+  git switch -c rollback/cilium --no-track origin/main
+  git restore --source="$known_good" --staged --worktree -- \
+    deploy/cilium/kustomization.yaml deploy/cilium/values-talos-homelab.yaml bootstrap/cilium.sh
+  kustomize build --enable-helm deploy/cilium > "$backup/rollback-render.yaml"
+  cmp "$backup/cilium.yaml" "$backup/rollback-render.yaml"
+  bash tests/cilium.sh
+  git diff --cached --check
+  git diff --cached --stat
+)
+```
+
+Expect `cmp` to be silent. If the upgrade added resources or template files or changed Argo settings, review those paths and require the exact matching render before proceeding; matching renders alone do not prove that new CRDs or policies are downgrade-compatible. Review the staged diff, then `git commit -m 'fix(cilium): restore last known-good chart and values'` and `git push -u origin rollback/cilium`. Merge only the reviewed rollback. Use the SHA of the **merged rollback commit**, not the previous installed SHA:
+
+```bash
+git fetch origin main
+git switch --detach origin/main
+k -n argocd annotate application cilium argocd.argoproj.io/refresh=hard --overwrite
+k -n argocd get application cilium -o jsonpath='{.status.sync.revision}{"\n"}'
+git rev-parse HEAD
+```
+
+Wait for the refresh, confirm the two SHAs match the merged rollback, and review the reverse diff in Argo. Then run `./bootstrap/cilium.sh --context "$ctx" upgrade "$(git rev-parse HEAD)"`. The command accepts a reviewed non-empty SSA diff but refuses to sync if the live health checks fail; use the approved break-glass path below instead of bypassing validation. Do not run Helm rollback or roll back only the DaemonSet.
 
 ### Break-glass recovery when the normal sync is blocked
 
@@ -186,7 +293,26 @@ git worktree add --detach "$recovery_dir/repo" "$known_good"
 k apply --server-side --dry-run=server --field-manager=argocd-controller -f "$recovery_dir/cilium.yaml"
 ```
 
-Expect 20 `serverside-applied (server dry run)` lines at that SHA. Stop on any conflict or unexpected resource. If the reviewed dry run passes and recovery is authorized, run `k apply --server-side --field-manager=argocd-controller -f "$recovery_dir/cilium.yaml"` and inspect the three Cilium rollouts and network checks. Align Git with the restored state before resuming the Argo sync path. If workloads still fail, escalate rather than deleting Cilium or its CRDs. Remove the worktree when it is no longer needed: `git worktree remove "$recovery_dir/repo"`.
+Expect 20 `serverside-applied (server dry run)` lines at that SHA. For a later release use the checksummed `"$backup/cilium.yaml"` in both the dry-run and real apply, and compare the inventory to that release. Stop on any conflict or unexpected resource. Check `k -n argocd get application cilium -o jsonpath='{.operation}{"\n"}'` again just before the apply: expect no payload. If the reviewed dry run passes and recovery is authorized, run `k apply --server-side --field-manager=argocd-controller -f "$recovery_dir/cilium.yaml"`. Align Git with the restored state before resuming manual Argo sync. Remove the worktree when it is no longer needed: `git worktree remove "$recovery_dir/repo"`.
+
+### Verify recovery and know when to escalate
+
+```bash
+(
+  set -euo pipefail
+  for workload in ds/cilium ds/cilium-envoy deploy/cilium-operator; do
+    k -n kube-system --request-timeout=0 rollout status "$workload" --timeout=5m
+  done
+  k -n kube-system get ds/cilium ds/cilium-envoy deploy/cilium-operator \
+    -o custom-columns='NAME:.metadata.name,IMAGES:.spec.template.spec.containers[*].image' | diff -u "$backup/images.txt" -
+  k get --raw=/readyz; printf '\n'
+  k get nodes -o wide
+)
+```
+
+Expect all three rollouts successful, no image diff (`v1.18.0` agent/operator at the adoption baseline), `ok`, and both nodes `Ready`. On a normal Git rollback also require the Cilium operation to report `Succeeded` at the merged rollback SHA and the app to be `Synced`/`Healthy`. After break-glass the app can be OutOfSync until Git matches. Repeat the per-node Cilium checks and [network verification](#verify-after-install-sync-or-recovery), including **fresh** non-host-networked pods on both nodes, DNS, service and cross-node traffic, policy, and LAN NodePorts. Do not declare recovery if any check fails.
+
+Escalate immediately to the Talos/Omni cluster owner and Argo CD operator if API readiness or etcd quorum is lost, the pinned render cannot be admitted, one node does not recover within the rollout timeout, or cross-node traffic/policy still fails. Record UTC times, affected nodes, intended and actual Git SHAs and image digests, Argo phase, events and sanitized logs. Preserve the backup; do not reboot both control planes, reset Cilium state, delete CRDs, install Flannel, or restore etcd as incident trial-and-error. The original CNI was already Cilium 1.18.0; there is no previous Flannel state to restore on this cluster. If quorum cannot be restored, hand off to the Talos disaster-recovery procedure.[5]
 
 ## Roll back adoption: detach Argo CD, keep Cilium running
 
@@ -220,7 +346,8 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
 
 - In a disposable worktree at the exact rollout SHA, `git revert -m 1 --no-commit 96414ee0e7b5a29de857727d2339a5fe03d2b8bc` rendered only the three other child Applications; `git diff --cached --exit-code 96414ee^1 -- apps` was clean. This was a rehearsal of the historical root transition, not an instruction to revert all adoption files today.
 - The Talos API accepted `k -n argocd delete application cilium --cascade=orphan --dry-run=server --wait=false` with `application.argoproj.io "cilium" deleted from argocd namespace (server dry run)`. The real child kept its UID, all 20 objects remained tracked, and agents, Envoy and operator stayed 2/2 ready. API dry run does not persist deletion or exercise root prune/finalization.[2]
-- The break-glass render matched the production rollout artifact byte-for-byte, and all 20 resources passed SSA server dry run with the Argo field manager. No apply, downgrade, detach, or uninstall was performed on the serving cluster; controller-driven detach and datapath recovery still need a rehearsal on a disposable Talos cluster before being treated as end-to-end tested.
+- In a disposable clone, enabling Cilium debug changed the render. Restoring the three named chart/lifecycle paths returned it byte-for-byte to the rollout artifact; the render tests passed. All 20 resources in that restored render passed SSA server dry run with the Argo field manager. Both agents returned `OK` and reported `2/2 reachable` in the read-only health check.
+- No production apply, downgrade, detach, uninstall, or etcd snapshot/restore was performed in this rehearsal. The dry runs verify the Git path, object inventory, and API admission, not controller-driven detach or datapath recovery. Rehearse those on a disposable Talos cluster before treating a downgrade as end-to-end tested.
 
 ## Uninstall (retired cluster only)
 
@@ -238,3 +365,6 @@ Expect chart resource `deleted` lines; reruns ignore missing objects. The script
 [1] https://argo-cd.readthedocs.io/en/stable/user-guide/app_deletion
 [2] https://kubernetes.io/docs/reference/using-api/api-concepts
 [3] https://docs.cilium.io/en/v1.18/operations/upgrade
+[4] https://kubernetes.io/docs/concepts/cluster-administration/logging
+[5] https://docs.siderolabs.com/talos/v1.14/build-and-extend-talos/cluster-operations-and-maintenance/disaster-recovery
+[6] https://raw.githubusercontent.com/cilium/cilium/v1.18.0/Documentation/operations/troubleshooting.rst
