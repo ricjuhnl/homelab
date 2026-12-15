@@ -268,7 +268,7 @@ Test upgrades and downgrades between supported versions in staging. Follow the t
 
 ### Capture the known-good state before the change
 
-Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage and `yq` v4 for machine-config export. The snapshot and machine configs contain secrets. Stop if anything fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
+Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage and `yq` v4 for machine-config export. Note that the machine-config export reads the sensitive `MachineConfigs.config.talos.dev` resource and is denied unless the talosconfig token carries that read permission (a bootstrapped admin token does); the block treats that as a warning, not a failure, so the etcd snapshot below still completes. The snapshot and machine configs contain secrets. Stop if anything else fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
 
 ```bash
 backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
@@ -293,7 +293,16 @@ backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
   for ip in 192.168.0.116 192.168.0.188; do
     t -n "$ip" service etcd
     t -n "$ip" read /etc/cni/net.d/05-cilium.conflist > "$backup/cni-$ip.conflist"
-    t -n "$ip" get mc v1alpha1 -o yaml | yq eval --exit-status '.spec' - > "$backup/machine-$ip.yaml"
+    # Machine config is a SENSITIVE Talos resource. The Omni-managed talosconfig token
+    # frequently lacks read access to MachineConfigs.config.talos.dev; a hard failure here
+    # would abort this block under set -e/pipefail and skip the etcd snapshot below. Keep it
+    # non-fatal: a bootstrapped admin talosconfig can export it, otherwise the preserved
+    # Omni template/cluster config is the authoritative spec (see below).
+    if ! t -n "$ip" get mc v1alpha1 -o yaml 2> "$backup/machine-$ip.export.err" \
+      | yq eval --exit-status '.spec' - > "$backup/machine-$ip.yaml"; then
+      echo "WARN: machine-config export denied for $ip (needs read access to MachineConfigs.config.talos.dev, e.g. a bootstrapped admin talosconfig). Restore that node's authoritative spec from the preserved Omni template/cluster config. See machine-$ip.export.err."
+      rm -f "$backup/machine-$ip.yaml"
+    fi
   done
   t -n 192.168.0.116 etcd snapshot "$backup/etcd.snapshot"
   test -s "$backup/etcd.snapshot"
@@ -301,7 +310,7 @@ backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
 ) && printf 'Verified rollback backup: %s\n' "$backup"
 ```
 
-Expect both etcd services healthy, a nonempty snapshot and all checksum lines `OK`.[5] Transfer the directory to approved encrypted off-host storage, verify `sha256sum -c SHA256SUMS` there, and record its location and revision in the change record without attaching the files. Preserve the matching private Omni template and patches in the same restricted backup system. The snapshot and machine configs are **cluster disaster recovery only**, not Cilium rollback steps. Do not restore them (or copy the captured `.conflist` files back) for a failed chart update.
+Expect both etcd services healthy, a nonempty snapshot and all checksum lines `OK`.[5] If a machine-config export prints the warning above, its `.export.err` file records the denial and that node's `machine-$ip.yaml` is omitted from the checksum; treat the preserved Omni template/cluster config as the authoritative machine spec for that node in disaster recovery. Transfer the directory to approved encrypted off-host storage, verify `sha256sum -c SHA256SUMS` there, and record its location and revision in the change record without attaching the files. Preserve the matching private Omni template and patches in the same restricted backup system. The snapshot and machine configs are **cluster disaster recovery only**, not Cilium rollback steps. Do not restore them (or copy the captured `.conflist` files back) for a failed chart update.
 
 ### Deploy the reviewed upgrade
 
@@ -413,6 +422,7 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
 - In a disposable worktree at the exact rollout SHA, `git revert -m 1 --no-commit 96414ee0e7b5a29de857727d2339a5fe03d2b8bc` rendered only the three other child Applications; `git diff --cached --exit-code 96414ee^1 -- apps` was clean. This was a rehearsal of the historical root transition, not an instruction to revert all adoption files today.
 - The Talos API accepted `k -n argocd delete application cilium --cascade=orphan --dry-run=server --wait=false` with `application.argoproj.io "cilium" deleted from argocd namespace (server dry run)`. The real child kept its UID, all 20 objects remained tracked, and agents, Envoy and operator stayed 2/2 ready. API dry run does not persist deletion or exercise root prune/finalization.[2]
 - In a disposable clone, enabling Cilium debug changed the render. Restoring the three named chart/lifecycle paths returned it byte-for-byte to the rollout artifact; the render tests passed. All 20 resources in that restored render passed SSA server dry run with the Argo field manager. Both agents returned `OK` and reported `2/2 reachable` in the read-only health check.
+- Independent re-verification (fresh run, same day): a true-revert Git rollback in a disposable clone (a values change merged to a scratch `main`, then the documented restore procedure run verbatim) returned the render byte-for-byte to the known-good artifact (`cmp` silent, `bash tests/cilium.sh` 20 GitOps / 23 Omni objects, exit 0). The live ConfigMap drift remained exactly `enable-l2-announcements`/`l2-announcements-interface` (141 live vs 139 repo keys); the break-glass render passed 20/20 SSA server dry run with the Argo field manager; the orphan-delete server dry run was accepted; and all 20 tracked object UIDs were unchanged before/after with both agents still 1.18.0 and 2-of-2 reachable.
 - No production apply, downgrade, detach, uninstall, or etcd snapshot/restore was performed in this rehearsal. The dry runs verify the Git path, object inventory, and API admission, not controller-driven detach or datapath recovery. Rehearse those on a disposable Talos cluster before treating a downgrade as end-to-end tested.
 
 ## Uninstall (retired cluster only)
