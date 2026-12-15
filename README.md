@@ -11,14 +11,17 @@ apps/                     # app-of-apps: ONE ArgoCD Application per workload
   kustomization.yaml      #   lists the Applications (consumed by the root app)
   argocd.yaml             #   Argo CD itself
   external-secrets.yaml   #   ESO core, no provider yet
+  cilium.yaml             #   Cilium, manual sync only
   glance.yaml             #   Glance dashboard (Kustomize)
   glance/                 #   Glance workload manifests and dashboard config
 bootstrap/
   root-app.yaml           # the single "root" Application (app-of-apps entry)
   install-argocd.sh       # one-time Argo CD install + root app apply
+  cilium.sh               # render Omni bootstrap; check, sync, or decommission Cilium
   examples/               # bootstrap Secret shapes — never synced
 deploy/
   argocd/                 # pinned argo-cd chart + Helm values
+  cilium/                 # pinned Cilium chart + Talos values
   external-secrets/       # pinned external-secrets chart + Helm values
     examples/             # provider templates (vault / bitwarden) — not synced
 ```
@@ -131,6 +134,13 @@ pod when the config changes. See [Glance's config docs](https://github.com/glanc
 for more widgets. If a widget needs a token later, start from an `ExternalSecret`
 placeholder (see above), not a value in `config.yaml`.
 
+## Cilium
+
+Cilium is the existing Talos CNI; kube-proxy stays enabled. Follow the
+[Cilium runbook](deploy/cilium/README.md) for Omni bootstrap, safe adoption,
+upgrades and decommissioning. The root creates the child Application but
+does not sync Cilium's workloads automatically.
+
 ## Verification
 
 Run the local checks with Kustomize 5.8.3 and Helm 4.3.3 (the versions bundled
@@ -140,6 +150,7 @@ with this Argo CD pin). Older Kustomize versions may require Helm 3.
 kustomize build apps/
 kustomize build --enable-helm deploy/argocd/
 kustomize build --enable-helm deploy/external-secrets/
+kustomize build --enable-helm deploy/cilium/
 kustomize build apps/glance/
 bash -n bootstrap/install-argocd.sh
 ```
@@ -147,7 +158,7 @@ bash -n bootstrap/install-argocd.sh
 After bootstrap:
 
 ```bash
-kubectl -n argocd get applications          # all Healthy / Synced
+kubectl -n argocd get applications          # Cilium syncs only after manual adoption
 kubectl -n external-secrets get pods        # ESO running
 kubectl -n glance get pods,svc              # Glance Running
 curl -sI http://<node-ip>:30081            # Glance reachable
@@ -155,8 +166,6 @@ curl -sI http://<node-ip>:30081            # Glance reachable
 
 ## Follow-ups (out of scope here)
 
-- **Cilium** is the running CNI (installed from the old repo). Optionally adopt
-  it under this repo's management; left untouched here.
 - Candidate workloads to migrate to this cluster: review the Docker hosts
   (Unraid `192.168.0.101`, HP Docker `192.168.0.105`).
 - Argo CD / Glance are exposed via NodePort; add an ingress + cert-manager for

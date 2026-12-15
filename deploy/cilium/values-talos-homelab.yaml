@@ -1,0 +1,38 @@
+# Talos assigns pod CIDRs and mounts cgroup v2 itself. Talos owns kube-proxy.
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: false
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+# Talos does not allow workloads to load kernel modules (SYS_MODULE).
+securityContext:
+  capabilities:
+    ciliumAgent:
+      - CHOWN
+      - KILL
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cleanCiliumState:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+# Keep the existing Omni-generated TLS Secrets out of Argo CD.
+hubble:
+  tls:
+    auto:
+      enabled: false
+    server:
+      existingSecret: hubble-server-certs
+# Preserve the Omni-created namespace and any Secrets placed there.
+tls:
+  secretsNamespace:
+    create: false
