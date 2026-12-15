@@ -268,7 +268,7 @@ Test upgrades and downgrades between supported versions in staging. Follow the t
 
 ### Capture the known-good state before the change
 
-Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage; the snapshot contains Kubernetes Secrets. Stop if anything fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
+Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage and `yq` v4 for machine-config export. The snapshot and machine configs contain secrets. Stop if anything fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
 
 ```bash
 backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
@@ -293,14 +293,15 @@ backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
   for ip in 192.168.0.116 192.168.0.188; do
     t -n "$ip" service etcd
     t -n "$ip" read /etc/cni/net.d/05-cilium.conflist > "$backup/cni-$ip.conflist"
+    t -n "$ip" get mc v1alpha1 -o yaml | yq eval --exit-status '.spec' - > "$backup/machine-$ip.yaml"
   done
   t -n 192.168.0.116 etcd snapshot "$backup/etcd.snapshot"
   test -s "$backup/etcd.snapshot"
-  (cd "$backup" && sha256sum etcd.snapshot cilium.yaml > SHA256SUMS && sha256sum -c SHA256SUMS)
+  (cd "$backup" && sha256sum revision images.txt *.yaml *.conflist etcd.snapshot > SHA256SUMS && sha256sum -c SHA256SUMS)
 ) && printf 'Verified rollback backup: %s\n' "$backup"
 ```
 
-Expect both etcd services healthy, a nonempty snapshot and two checksum `OK` lines.[5] Transfer the directory to approved encrypted off-host storage, verify `sha256sum -c SHA256SUMS` there, and record its location and revision in the change record without attaching the files. Preserve the matching private Omni template, patches and machine-configuration backup in the same restricted backup system. The snapshot is **cluster disaster recovery only**, not a Cilium rollback step. Do not restore it (or copy the captured `.conflist` files back) for a failed chart update.
+Expect both etcd services healthy, a nonempty snapshot and all checksum lines `OK`.[5] Transfer the directory to approved encrypted off-host storage, verify `sha256sum -c SHA256SUMS` there, and record its location and revision in the change record without attaching the files. Preserve the matching private Omni template and patches in the same restricted backup system. The snapshot and machine configs are **cluster disaster recovery only**, not Cilium rollback steps. Do not restore them (or copy the captured `.conflist` files back) for a failed chart update.
 
 ### Deploy the reviewed upgrade
 
