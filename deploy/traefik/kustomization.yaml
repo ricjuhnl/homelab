@@ -1,0 +1,19 @@
+# Traefik v3.8.1 (chart 43.2.0) as the Gateway API implementation.
+# CRDs come from the chart's crds/ directory and are guarded against pruning
+# (a pruned CRD would cascade-delete the Middleware/TraefikService objects).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  # kustomize helmCharts does not render a chart's crds/ directory, so the
+  # chart CRDs (helm show crds traefik/traefik --version 43.2.0) are applied
+  # explicitly (prune-guarded).
+  - traefik-crds.yaml
+helmCharts:
+  - name: traefik
+    repo: https://traefik.github.io/charts
+    version: 43.2.0
+    releaseName: traefik
+    namespace: traefik
+    valuesFile: values.yaml
+commonAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false

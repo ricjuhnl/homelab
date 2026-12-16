@@ -1,0 +1,18 @@
+# cert-manager v1.19.2 (Jetstack chart). CRDs come from the chart's crds/
+# directory and are guarded against pruning (a pruned CRD would cascade-delete
+# the Certificate objects in deploy/homelab-edge).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  # kustomize helmCharts does not render a chart's crds/ directory, so the
+  # official CRD artifact is applied explicitly (prune-guarded).
+  - cert-manager-crds.yaml
+helmCharts:
+  - name: cert-manager
+    repo: https://charts.jetstack.io
+    version: 1.19.2
+    releaseName: cert-manager
+    namespace: cert-manager
+    valuesFile: values.yaml
+commonAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false

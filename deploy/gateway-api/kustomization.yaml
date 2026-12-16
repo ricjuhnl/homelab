@@ -1,0 +1,9 @@
+# Gateway API v1.7.0 standard-channel CRDs (upstream release artifact).
+# Cluster-scoped only. Pruning is disabled on the CRDs so that removing this
+# app can never cascade-delete live Gateway/HTTPRoute objects.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gateway-api-crds.yaml
+commonAnnotations:
+  argocd.argoproj.io/sync-options: Prune=false,Delete=false
