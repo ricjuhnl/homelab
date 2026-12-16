@@ -1,0 +1,24 @@
+# Adopted live-only key: l2-announcements-interface
+#
+# This key selects the node interface used for L2 (Gratuitous ARP) announcements
+# of LoadBalancer VIPs. The Cilium 1.18.0 chart does NOT expose it as a Helm
+# value (only l2-pod-announcements-interface exists), so it cannot be set
+# through values-talos-homelab.yaml. It was added by an out-of-band direct edit
+# to the live kube-system/cilium-config ConfigMap — not produced by the Omni
+# first-boot bootstrap render (139 keys, no L2) and not owned by the ArgoCD app.
+#
+# This strategic-merge patch adds it to the chart-rendered cilium-config so the
+# GitOps baseline matches the live ConfigMap exactly (value-neutral — live
+# already has l2-announcements-interface: ens18). See reconcile task
+# t_15a9d5f0 for the ownership/behavior analysis and the LoadBalancer
+# dependency (single external ingress VIP via the homelab-lan pool).
+#
+# If the chart later exposes l2-announcements-interface as a value, move this
+# into values-talos-homelab.yaml and drop the patch.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cilium-config
+  namespace: kube-system
+data:
+  l2-announcements-interface: ens18

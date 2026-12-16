@@ -15,14 +15,17 @@ apps/                     # app-of-apps: ONE ArgoCD Application per workload
   cert-manager.yaml       #   cert-manager (pinned chart)
   traefik.yaml            #   Traefik as the Gateway API implementation
   homelab-edge.yaml       #   Gateway, issuer, certificates, dashboard route
+  cilium.yaml             #   Cilium, manual sync only
   glance.yaml             #   Glance dashboard (Kustomize)
   glance/                 #   Glance workload manifests and dashboard config
 bootstrap/
   root-app.yaml           # the single "root" Application (app-of-apps entry)
   install-argocd.sh       # one-time Argo CD install + root app apply
+  cilium.sh               # render Omni bootstrap; check, sync, or decommission Cilium
   examples/               # bootstrap Secret shapes — never synced
 deploy/
   argocd/                 # pinned argo-cd chart + Helm values
+  cilium/                 # pinned Cilium chart + Talos values
   external-secrets/       # pinned external-secrets chart + Helm values
     examples/             # provider templates (vault / bitwarden) — not synced
   gateway-api/            # upstream Gateway API standard-install v1.7.0
@@ -139,6 +142,13 @@ pod when the config changes. See [Glance's config docs](https://github.com/glanc
 for more widgets. If a widget needs a token later, start from an `ExternalSecret`
 placeholder (see above), not a value in `config.yaml`.
 
+## Cilium
+
+Cilium is the existing Talos CNI; kube-proxy stays enabled. Follow the
+[Cilium runbook](deploy/cilium/README.md) for Omni bootstrap, safe adoption,
+upgrades and decommissioning. The root creates the child Application but
+does not sync Cilium's workloads automatically.
+
 ## Verification
 
 Run the local checks with Kustomize 5.8.3 and Helm 4.3.3 (the versions bundled
@@ -152,6 +162,7 @@ kustomize build deploy/gateway-api/
 kustomize build --enable-helm deploy/cert-manager/
 kustomize build --enable-helm deploy/traefik/
 kustomize build deploy/homelab-edge/
+kustomize build --enable-helm deploy/cilium/
 kustomize build apps/glance/
 bash -n bootstrap/install-argocd.sh
 ```
@@ -159,7 +170,7 @@ bash -n bootstrap/install-argocd.sh
 After bootstrap:
 
 ```bash
-kubectl -n argocd get applications          # all Healthy / Synced
+kubectl -n argocd get applications          # Cilium syncs only after manual adoption
 kubectl -n external-secrets get pods        # ESO running
 kubectl -n glance get pods,svc              # Glance Running
 curl -sI http://<node-ip>:30081            # Glance reachable

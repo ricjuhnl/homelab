@@ -1,0 +1,49 @@
+# Talos assigns pod CIDRs and mounts cgroup v2 itself. Talos owns kube-proxy.
+ipam:
+  mode: kubernetes
+kubeProxyReplacement: false
+cgroup:
+  autoMount:
+    enabled: false
+  hostRoot: /sys/fs/cgroup
+# Talos does not allow workloads to load kernel modules (SYS_MODULE).
+securityContext:
+  capabilities:
+    ciliumAgent:
+      - CHOWN
+      - KILL
+      - NET_ADMIN
+      - NET_RAW
+      - IPC_LOCK
+      - SYS_ADMIN
+      - SYS_RESOURCE
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    cleanCiliumState:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+# Keep the existing Omni-generated TLS Secrets out of Argo CD.
+hubble:
+  tls:
+    auto:
+      enabled: false
+    server:
+      existingSecret: hubble-server-certs
+# Preserve the Omni-created namespace and any Secrets placed there.
+tls:
+  secretsNamespace:
+    create: false
+# L2 announcements: announce the LoadBalancer VIP (from the homelab-lan
+# CiliumLoadBalancerIPPool) on the node LAN interface so external LAN traffic
+# can reach the VIP. Pod-IP L2 announcements are NOT enabled (l2podAnnouncements
+# is unset), so this covers LB VIPs only. Load-bearing for the single external
+# ingress VIP (traefik Gateway homelab-edge @ 192.168.0.120) — removing it
+# breaks all external ingress. Captured from the live cilium-config (out-of-band
+# edit, reconcile t_15a9d5f0); value-neutral (live already has this key). The
+# companion key l2-announcements-interface is NOT a chart value and is set via
+# cilium-config-l2-patch.yaml instead.
+l2announcements:
+  enabled: true

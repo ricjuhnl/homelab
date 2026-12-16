@@ -1,0 +1,36 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+helmCharts:
+  - name: cilium
+    repo: https://helm.cilium.io
+    version: 1.18.0
+    releaseName: cilium
+    namespace: kube-system
+    valuesFile: values-talos-homelab.yaml
+resources:
+  # The chart's agent ClusterRole grants no coordination.k8s.io/leases, which
+  # L2-announcements needs for its per-VIP leader-election Lease (the VIP
+  # gratuitous-ARP path). Applied out-of-band to fix the 2026-12-15 VIP outage
+  # (t_fe3b9f0f); captured here so ArgoCD owns it durably (t_1fb072de).
+  - cilium-l2-announcements-rbac.yaml
+replacements:
+  # shortcut: Envoy JSON must be one line; revisit if the chart changes its format.
+  - source:
+      kind: ConfigMap
+      name: cilium-envoy-config
+      fieldPath: data.[bootstrap-config.json]
+      options:
+        delimiter: "\n"
+        index: 0
+    targets:
+      - select:
+          kind: ConfigMap
+          name: cilium-envoy-config
+        fieldPaths:
+          - data.[bootstrap-config.json]
+patches:
+  # l2-announcements-interface is not exposed as a chart value, so it is merged
+  # into the chart-rendered cilium-config. Captured from the live cilium-config
+  # (out-of-band edit, reconcile t_15a9d5f0); value-neutral (live already has
+  # this key).
+  - path: cilium-config-l2-patch.yaml
