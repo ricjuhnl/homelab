@@ -36,3 +36,14 @@ hubble:
 tls:
   secretsNamespace:
     create: false
+# L2 announcements: announce the LoadBalancer VIP (from the homelab-lan
+# CiliumLoadBalancerIPPool) on the node LAN interface so external LAN traffic
+# can reach the VIP. Pod-IP L2 announcements are NOT enabled (l2podAnnouncements
+# is unset), so this covers LB VIPs only. Load-bearing for the single external
+# ingress VIP (traefik Gateway homelab-edge @ 192.168.0.120) — removing it
+# breaks all external ingress. Captured from the live cilium-config (out-of-band
+# edit, reconcile t_15a9d5f0); value-neutral (live already has this key). The
+# companion key l2-announcements-interface is NOT a chart value and is set via
+# cilium-config-l2-patch.yaml instead.
+l2announcements:
+  enabled: true

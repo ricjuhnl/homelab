@@ -8,9 +8,26 @@ chart=deploy/cilium
 if [[ $# == 1 && $1 == install ]]; then
   [[ ! -t 1 ]] || fail 'Redirect the bootstrap bundle to a private file (umask 077): it contains generated TLS keys.'
   # Keep the pin in sync with Kustomize; tests compare the two renders.
-  exec helm template cilium cilium --repo https://helm.cilium.io --version 1.18.0 \
+  # l2-announcements-interface is not a chart value (chart gap), so it is
+  # injected here to stay in sync with the GitOps kustomize patch
+  # (deploy/cilium/cilium-config-l2-patch.yaml). Reconcile task t_15a9d5f0.
+  helm template cilium cilium --repo https://helm.cilium.io --version 1.18.0 \
     --namespace kube-system --values "$chart/values-talos-homelab.yaml" \
-    --set hubble.tls.auto.enabled=true,tls.secretsNamespace.create=true
+    --set hubble.tls.auto.enabled=true,tls.secretsNamespace.create=true \
+    | python3 -c '
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(sys.stdin) if d]
+for d in docs:
+    if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "cilium-config":
+        d["data"]["l2-announcements-interface"] = "ens18"
+# Append the L2-announcements RBAC so the bootstrap render stays in parity
+# with the GitOps kustomize resources entry (single source of truth:
+# deploy/cilium/cilium-l2-announcements-rbac.yaml). Reconcile task t_1fb072de.
+with open("deploy/cilium/cilium-l2-announcements-rbac.yaml") as f:
+    docs += [d for d in yaml.safe_load_all(f) if d]
+sys.stdout.write(yaml.safe_dump_all(docs, default_flow_style=False, sort_keys=False))
+'
+  exit 0
 fi
 
 [[ $# -ge 3 && $1 == --context ]] || fail "$usage"
