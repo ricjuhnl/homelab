@@ -4,14 +4,14 @@
 
 Cilium 1.18.0 is the only CNI. It provides pod networking and policy enforcement with VXLAN tunneling and Kubernetes IPAM (pod CIDR `10.244.0.0/16`; service CIDR `10.96.0.0/12`). `kubeProxyReplacement: false` leaves service and NodePort forwarding with Talos-managed kube-proxy in nftables mode. Cilium uses Talos-mounted cgroup v2 and does not request `SYS_MODULE`. The pinned chart and Talos overrides are in [`kustomization.yaml`](kustomization.yaml) and [`values-talos-homelab.yaml`](values-talos-homelab.yaml). Do not apply these manifests to k3s.
 
-The December 15, 2026 baseline was Kubernetes v1.37.1 on Talos v1.14.5. Both nodes have the `node-role.kubernetes.io/control-plane` label and `kubernetes.io/os=linux`. Both were Ready and untainted when checked; do not assume the taints stay absent after a reboot. The agent and Envoy run on both nodes and the operator has two replicas.
+The December 15, 2026 rollout baseline was Kubernetes v1.37.1 on Talos v1.14.5. On December 22, Omni listed the cluster at Kubernetes 1.37.4 and Talos 1.14.8; use `k get nodes -o wide` to verify the running Kubernetes versions before a change. Both nodes have the `node-role.kubernetes.io/control-plane` label and `kubernetes.io/os=linux`. Both were Ready and untainted when checked; do not assume the taints stay absent after a reboot. The agent and Envoy run on both nodes and the operator has two replicas.
 
 | Node | LAN IP | Assigned pod CIDR |
 | --- | --- | --- |
 | `talos-4o5-50m` | `192.168.0.116` | `10.244.1.0/24` |
 | `talos-ygs-p79` | `192.168.0.188` | `10.244.0.0/24` |
 
-Omni owns first boot and Talos machine configuration. Argo CD root tracks `main:apps/` with automated prune and self-heal; it creates the child [`cilium`](../../apps/cilium.yaml) Application. The child tracks `main:deploy/cilium` and manually syncs the 20-object Kustomize/Helm render. It uses annotation tracking and server-side apply (SSA), with client-side apply migration, pruning and deletion disabled, shared-resource conflicts rejected, and **no cascade finalizer**. Argo CD does not own kube-proxy, the Hubble TLS Secrets (`kube-system/cilium-ca` and `kube-system/hubble-server-certs`), `cilium-secrets`, or Cilium CRDs/CRs. Helm is a renderer here, not a Cilium release manager.
+Omni owns first boot and Talos machine configuration. Argo CD root tracks `main:apps/` with automated prune and self-heal; it creates the child [`cilium`](../../apps/cilium.yaml) Application. The child tracks `main:deploy/cilium` and manually syncs the Kustomize/Helm render (20 objects at adoption; 22 after the L2 RBAC update). It uses annotation tracking and server-side apply (SSA), with client-side apply migration, pruning and deletion disabled, shared-resource conflicts rejected, and **no cascade finalizer**. Argo CD does not own kube-proxy, the Hubble TLS Secrets (`kube-system/cilium-ca` and `kube-system/hubble-server-certs`), `cilium-secrets`, or Cilium CRDs/CRs. Helm is a renderer here, not a Cilium release manager.
 
 Run from the repo root in Bash with Git, Kustomize 5.8.3, Helm 4.3.3, a `kubectl` within one minor of the API server, and Python 3 with PyYAML for the render tests. Use authorized `omnictl` and `talosctl` for provisioning and node access. Ensure the renderer can reach `helm.cilium.io` and nodes can pull the rendered images. Before any write, verify the Talos context, API access independent of pod networking, and both node identities:
 
@@ -49,7 +49,7 @@ bash tests/cilium.sh &&
 (umask 077; set -o noclobber; ./bootstrap/cilium.sh install > "$template_dir/cilium.yaml")
 ```
 
-Expect the render test to report 20 GitOps and 23 Omni objects. The install command only writes the first-boot bundle; that file contains fresh TLS private keys. Keep it out of Git and logs. Merge these keys into the template's `kind: Cluster` document; leave Talos kube-proxy enabled.[4]
+Expect the render test to report 22 GitOps and 25 Omni objects on this revision. The install command only writes the first-boot bundle; that file contains fresh TLS private keys. Keep it out of Git and logs. Merge these keys into the template's `kind: Cluster` document; leave Talos kube-proxy enabled.[7]
 
 ```yaml
 patches:
@@ -258,7 +258,7 @@ Test upgrades and downgrades between supported versions in staging. Read the ups
 
 ### Capture the known-good state before the change
 
-Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage and `yq` v4 for machine-config export. The snapshot and machine configs contain secrets. Stop if anything fails, if a sync is in progress, or if the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
+Run the access checks and the Talos CLI setup above first. Use an authorized workstation with encrypted home storage and `yq` v4 for machine-config export. The snapshot and machine configs contain secrets. Stop on failure except for an unavailable machine-config export; in that case preserve the private Omni template and patches as the authoritative machine spec. Stop if a sync is in progress or the live images, CNI mode or chart diff do not match the reviewed healthy baseline.
 
 ```bash
 backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
@@ -283,7 +283,11 @@ backup=$(mktemp -d "$HOME/cilium-backup.XXXXXXXX")
   for ip in 192.168.0.116 192.168.0.188; do
     t -n "$ip" service etcd
     t -n "$ip" read /etc/cni/net.d/05-cilium.conflist > "$backup/cni-$ip.conflist"
-    t -n "$ip" get mc v1alpha1 -o yaml | yq eval --exit-status '.spec' - > "$backup/machine-$ip.yaml"
+    # Omni credentials can be denied access to the sensitive machine config.
+    if ! t -n "$ip" get mc v1alpha1 -o yaml | yq eval --exit-status '.spec' - > "$backup/machine-$ip.yaml"; then
+      rm -f "$backup/machine-$ip.yaml"
+      printf 'WARN: machine config export failed for %s; preserve the authoritative Omni template and patches.\n' "$ip" >&2
+    fi
   done
   t -n 192.168.0.116 etcd snapshot "$backup/etcd.snapshot"
   test -s "$backup/etcd.snapshot"
@@ -302,7 +306,7 @@ k -n kube-system get cm cilium-config -o json > "$live_config" &&
   python3 tests/cilium-render.py "$live_config"
 ```
 
-At the initial adoption this comparison passed. The December 15, 2026 recheck found two live-only keys: `enable-l2-announcements: "true"` and `l2-announcements-interface: ens18`. Argo still reported `Synced`/`Healthy`, but the exact ConfigMap test returned `Live cilium-config data differs`. **Stop before an upgrade or version rollback** until the cluster owner has reviewed the live settings and either captured them in the recovery baseline or approved their removal. Do not infer L2 functionality from these keys: kube-proxy replacement remained disabled.
+At the initial adoption this comparison passed. The December 15, 2026 recheck found two live-only keys: `enable-l2-announcements: "true"` and `l2-announcements-interface: ens18`. Argo still reported `Synced`/`Healthy`, but the exact ConfigMap test returned `Live cilium-config data differs`. PR #3 added those keys and the lease Role/RoleBinding to the repo baseline; still run the comparison against the live cluster before each change. **Stop before an upgrade or version rollback** if unexpected drift remains. Do not infer L2 functionality from these keys: kube-proxy replacement remained disabled at adoption.
 
 Test upgrades and downgrades between supported versions in staging. Follow the target release's required pre-flight and version-specific notes; bring the current minor to its latest patch before moving one minor at a time. Review `upgradeCompatibility` for the original installed minor, and do not assume that a reverse chart diff undoes CRD/schema or new-feature changes.[3] Keep the chart pins in `kustomization.yaml` and `bootstrap/cilium.sh` in lockstep; run `bash tests/cilium.sh`. Save the known-good SHA and its rendered YAML outside the working tree before changing production. Plan any removal of obsolete objects or CRD migration separately. Do not use Helm to modify this installation.
 
@@ -327,7 +331,7 @@ For a **compatible version/config rollback** of the current layout, use the save
   git fetch origin main
   git switch -c rollback/cilium --no-track origin/main
   git restore --source="$known_good" --staged --worktree -- \
-    deploy/cilium/kustomization.yaml deploy/cilium/values-talos-homelab.yaml bootstrap/cilium.sh
+    deploy/cilium/ bootstrap/cilium.sh ':(exclude)deploy/cilium/README.md'
   kustomize build --enable-helm deploy/cilium > "$backup/rollback-render.yaml"
   cmp "$backup/cilium.yaml" "$backup/rollback-render.yaml"
   bash tests/cilium.sh
@@ -350,17 +354,14 @@ Wait for the refresh, confirm the two SHAs match the merged rollback, and review
 
 ### Break-glass recovery when the normal sync is blocked
 
-Use only with incident approval, a working Kubernetes API endpoint independent of pod networking, and a release-compatible last-known-good **GitOps** render. If an Argo operation is active, stop it via Argo and confirm it is idle before applying anything; if the controller is unreachable, coordinate to prevent a pending operation from racing the recovery. If the API is down, use Omni/Talos to restore control-plane access first. Never apply the first-boot bundle or force SSA conflicts blindly. For the original adoption baseline, rehearse from a separate worktree:
+Use only with incident approval, a working Kubernetes API endpoint independent of pod networking, and a release-compatible last-known-good **GitOps** render. If an Argo operation is active, stop it via Argo and confirm it is idle before applying anything; if the controller is unreachable, coordinate to prevent a pending operation from racing the recovery. If the API is down, use Omni/Talos to restore control-plane access first. Never apply the first-boot bundle or force SSA conflicts blindly. Verify the backup checksums before previewing the saved render:
 
 ```bash
-known_good=96414ee0e7b5a29de857727d2339a5fe03d2b8bc
-recovery_dir=$(mktemp -d)
-git worktree add --detach "$recovery_dir/repo" "$known_good"
-(cd "$recovery_dir/repo" && kustomize build --enable-helm deploy/cilium) > "$recovery_dir/cilium.yaml"
-k apply --server-side --dry-run=server --field-manager=argocd-controller -f "$recovery_dir/cilium.yaml"
+(cd "$backup" && sha256sum -c SHA256SUMS) &&
+  k apply --server-side --dry-run=server --field-manager=argocd-controller -f "$backup/cilium.yaml"
 ```
 
-Expect 20 `serverside-applied (server dry run)` lines at that SHA. For a later release use the checksummed `"$backup/cilium.yaml"` in both the dry-run and real apply, and compare the inventory to that release. Stop on any conflict or unexpected resource. Check `k -n argocd get application cilium -o jsonpath='{.operation}{"\n"}'` again just before the apply: expect no payload. If the reviewed dry run passes and recovery is authorized, run `k apply --server-side --field-manager=argocd-controller -f "$recovery_dir/cilium.yaml"`. Align Git with the restored state before resuming manual Argo sync. Remove the worktree when it is no longer needed: `git worktree remove "$recovery_dir/repo"`.
+Expect one `serverside-applied (server dry run)` line per object (20 at adoption). Stop on any conflict or unexpected resource. Check `k -n argocd get application cilium -o jsonpath='{.operation}{"\n"}'` again just before the apply: expect no payload. If the reviewed dry run passes and recovery is authorized, run `k apply --server-side --field-manager=argocd-controller -f "$backup/cilium.yaml"`. Align Git with the restored state before resuming manual Argo sync.
 
 ### Verify recovery and know when to escalate
 
@@ -383,15 +384,28 @@ Escalate immediately to the Talos/Omni cluster owner and Argo CD operator if API
 
 ## Roll back adoption: detach Argo CD, keep Cilium running
 
-This reverses **ownership only**, not a chart upgrade or CNI migration. Use it if the GitOps handoff itself must be undone. Capture the current Cilium render and its live object UIDs using the exact installed SHA:
+This reverses **ownership only**, not a chart upgrade or CNI migration. Use it if the GitOps handoff itself must be undone. In the same shell you will use for the after-detach check, capture the render at the last successful sync SHA, not at `main`. Stop if any command fails:
 
 ```bash
+detach_dir=$(mktemp -d)
 inventory() {
-  k get -f cilium-render.yaml -o go-template='{{range .items}}{{.kind}}{{"/"}}{{.metadata.namespace}}{{"/"}}{{.metadata.name}}{{" "}}{{.metadata.uid}}{{"\n"}}{{end}}' | sort
+  k get -f "$detach_dir/cilium.yaml" -o go-template='{{range .items}}{{.kind}}{{"/"}}{{.metadata.namespace}}{{"/"}}{{.metadata.name}}{{" "}}{{.metadata.uid}}{{"\n"}}{{end}}' | sort
 }
 set -o pipefail
-inventory > cilium-before.txt
-k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,FINALIZERS:.metadata.finalizers,OWNERS:.metadata.ownerReferences,AUTOMATED:.spec.syncPolicy.automated,OPERATION:.operation,DELETING:.metadata.deletionTimestamp'
+(
+  set -euo pipefail
+  test -d "$detach_dir"
+  test "$(k -n argocd get application cilium -o jsonpath='{.status.operationState.phase}')" = Succeeded
+  installed=$(k -n argocd get application cilium -o jsonpath='{.status.operationState.syncResult.revision}')
+  test -n "$installed"
+  git fetch origin main
+  git worktree add --detach "$detach_dir/repo" "$installed"
+  (cd "$detach_dir/repo" && kustomize build --enable-helm deploy/cilium) > "$detach_dir/cilium.yaml"
+  git worktree remove "$detach_dir/repo"
+  inventory > "$detach_dir/before.txt"
+  test -s "$detach_dir/before.txt"
+  k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,FINALIZERS:.metadata.finalizers,OWNERS:.metadata.ownerReferences,AUTOMATED:.spec.syncPolicy.automated,OPERATION:.operation,DELETING:.metadata.deletionTimestamp'
+)
 ```
 
 1. Expect root prune/self-heal enabled, `cilium` manual, and no child finalizer, owner reference, active operation or deletion timestamp. Stop if this is not true. `Delete=false` is not a substitute for confirming the absence of an Argo resource finalizer.[1]
@@ -401,8 +415,7 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
    ```bash
    k -n argocd get application root -o jsonpath='{.status.sync.revision}{" "}{.status.sync.status}{"\n"}'
    k -n argocd get application cilium --ignore-not-found -o name
-   inventory > cilium-after.txt
-   diff -u cilium-before.txt cilium-after.txt
+   inventory > "$detach_dir/after.txt" && diff -u "$detach_dir/before.txt" "$detach_dir/after.txt"
    k -n kube-system get ds/cilium ds/cilium-envoy deploy/cilium-operator
    ```
 
@@ -413,7 +426,8 @@ k -n argocd get application root cilium -o 'custom-columns=NAME:.metadata.name,F
 
 - In a disposable worktree at the exact rollout SHA, `git revert -m 1 --no-commit 96414ee0e7b5a29de857727d2339a5fe03d2b8bc` rendered only the three other child Applications; `git diff --cached --exit-code 96414ee^1 -- apps` was clean. This was a rehearsal of the historical root transition, not an instruction to revert all adoption files today.
 - The Talos API accepted `k -n argocd delete application cilium --cascade=orphan --dry-run=server --wait=false` with `application.argoproj.io "cilium" deleted from argocd namespace (server dry run)`. The real child kept its UID, all 20 objects remained tracked, and agents, Envoy and operator stayed 2/2 ready. API dry run does not persist deletion or exercise root prune/finalization.[2]
-- In a disposable clone, enabling Cilium debug changed the render. Restoring the three named chart/lifecycle paths returned it byte-for-byte to the rollout artifact; the render tests passed. All 20 resources in that restored render passed SSA server dry run with the Argo field manager. Both agents returned `OK` and reported `2/2 reachable` in the read-only health check.
+- In a disposable clone, enabling Cilium debug changed the render. Restoring the chart/lifecycle files returned it byte-for-byte to the rollout artifact; the render tests passed. All 20 resources in that restored render passed SSA server dry run with the Argo field manager. All 20 live resource UIDs were unchanged; both agents returned `OK` and reported `2/2 reachable` in the read-only health check.
+- The December 22, 2026 acceptance is limited to Git rehearsal and API dry runs. It is not approval for production detach or recovery.
 - No production apply, downgrade, detach, uninstall, or etcd snapshot/restore was performed in this rehearsal. The dry runs verify the Git path, object inventory, and API admission, not controller-driven detach or datapath recovery. Rehearse those on a disposable Talos cluster before treating a downgrade as end-to-end tested.
 
 ## Uninstall (retired cluster only)
