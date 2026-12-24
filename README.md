@@ -181,16 +181,22 @@ curl -sI http://<node-ip>:30081            # Glance reachable
 The edge is the Gateway API, not the Kubernetes Ingress: Traefik (chart
 43.2.0, Proxy v3.8.1) runs with only the Gateway API + CRD providers enabled
 and serves the `traefik/homelab-edge` Gateway. `deploy/homelab-edge` carries
-the explicit `GatewayClass homelab-traefik`, the Gateway with seven HTTPS:443
-listeners (one per host, `certificateRefs` in namespace `traefik`), the
-`homelab-letsencrypt` ClusterIssuer (Let's Encrypt DNS-01 via Cloudflare) and
-the seven matching Certificates.
+the explicit `GatewayClass homelab-traefik`, the Gateway with one HTTPS:443
+listener (`traefik-talos`, host `traefik.talos.ricjuh.com`, `certificateRefs`
+in namespace `traefik`), the `homelab-letsencrypt` ClusterIssuer (Let's
+Encrypt DNS-01 via Cloudflare) and the matching Certificate. The other hosts
+(the `*.lab.ricjuh.com` routes plus `nginx.ricjuh.com`) are still served by
+the k3s cluster until their workloads migrate; the two clusters stay strictly
+separate — the Talos edge carries only `*.talos.ricjuh.com` hosts.
 
 The Traefik dashboard is reachable through the Gateway at
-`https://traefik.lab.ricjuh.com/dashboard/` (basicAuth middleware
-`traefik/dashboard-auth`). The dashboard and all `*.lab.ricjuh.com` hosts stay
-off any public tunnel; only the two public hosts (`nginx.ricjuh.com`,
-`forge.ricjuh.com`) are meant for the Cloudflare tunnel later.
+`https://traefik.talos.ricjuh.com/dashboard/` and is **intentionally
+unauthenticated**: the basicAuth middleware `traefik/dashboard-auth` (and its
+`traefik/dashboard-users` secret) was removed from the `traefik-talos` route
+on 2026-12-24 — the host is internal-only, LAN-reachable via the 192.168.4.10
+VIP, and must never be exposed publicly. If the exposure changes, re-add the
+basicAuth middleware on the route and recreate the `traefik/dashboard-users`
+secret (bcrypt htpasswd, live-only — never in git).
 
 **LoadBalancer:** the `traefik` Service is `LoadBalancer`. A live
 `CiliumLoadBalancerIPPool` (192.168.0.120/32) plus L2 announcement
@@ -207,7 +213,6 @@ the database migration; Headlamp until it is restored with a Deployment.
 **Edge secrets (live only, never in git):**
 - `cert-manager/cloudflare-api-token-secret` — key `api-token`, a Cloudflare
   token scoped to DNS edit + zone read for `ricjuh.com` (the issuer uses it).
-- `traefik/dashboard-users` — key `users`, one bcrypt htpasswd line per user.
 
 ## Follow-ups (out of scope here)
 
