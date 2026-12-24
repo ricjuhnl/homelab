@@ -132,7 +132,11 @@ commit or replace it with a placeholder.
 
 ## Glance
 
-Dashboard at `http://<node-ip>:30081` on the trusted LAN only (no login or TLS).
+Dashboard at `http://<node-ip>:30081` on the trusted LAN only (no login or
+TLS). Also served through the edge at `https://glance.talos.ricjuh.com/`
+(Listener `glance` + HTTPRoute `glance` + `glance-cert`, added live 2026-12-24;
+resolves via the `*.talos.ricjuh.com` split-DNS wildcard, so LAN and NetBird
+clients reach it without extra DNS records).
 Alternatively run `kubectl -n glance port-forward svc/glance 8080:80` and open
 `http://localhost:8080`.
 
@@ -181,10 +185,11 @@ curl -sI http://<node-ip>:30081            # Glance reachable
 The edge is the Gateway API, not the Kubernetes Ingress: Traefik (chart
 43.2.0, Proxy v3.8.1) runs with only the Gateway API + CRD providers enabled
 and serves the `traefik/homelab-edge` Gateway. `deploy/homelab-edge` carries
-the explicit `GatewayClass homelab-traefik`, the Gateway with one HTTPS:443
-listener (`traefik-talos`, host `traefik.talos.ricjuh.com`, `certificateRefs`
-in namespace `traefik`), the `homelab-letsencrypt` ClusterIssuer (Let's
-Encrypt DNS-01 via Cloudflare) and the matching Certificate. The other hosts
+the explicit `GatewayClass homelab-traefik`, the Gateway with HTTPS:443
+listeners (`traefik-talos`, host `traefik.talos.ricjuh.com` — and `glance`,
+host `glance.talos.ricjuh.com`, cert `glance-cert`, both in namespace
+`traefik`), the `homelab-letsencrypt` ClusterIssuer (Let's
+Encrypt DNS-01 via Cloudflare) and the matching Certificates. The other hosts
 (the `*.lab.ricjuh.com` routes plus `nginx.ricjuh.com`) are still served by
 the k3s cluster until their workloads migrate; the two clusters stay strictly
 separate — the Talos edge carries only `*.talos.ricjuh.com` hosts.
