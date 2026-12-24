@@ -198,6 +198,11 @@ VIP, and must never be exposed publicly. If the exposure changes, re-add the
 basicAuth middleware on the route and recreate the `traefik/dashboard-users`
 secret (bcrypt htpasswd, live-only — never in git).
 
+The bare root `https://traefik.talos.ricjuh.com/` 302-redirects to
+`/dashboard/` via the `traefik/root-redirect-dashboard` Middleware (a catch-all
+`PathPrefix /` rule with a dummy `api@internal` backendRef, added live on
+2026-12-24 — out of band like the rest of the edge objects).
+
 **LoadBalancer:** the `traefik` Service is `LoadBalancer`. A live
 `CiliumLoadBalancerIPPool` (192.168.0.120/32) plus L2 announcement
 (`enable-l2-announcements` in `kube-system/cilium-config`, applied out of band
