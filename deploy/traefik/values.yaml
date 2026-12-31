@@ -9,7 +9,9 @@ service:
   annotations:
     # Claim the canonical edge VIP from the homelab-lan pool so DNS
     # (*.talos.ricjuh.com -> 192.168.4.10) stays stable across redeploys.
-    loadbalancer.cilium.io/ip: "192.168.4.10"
+    # (v1.18 static-IP request annotation; loadbalancer.cilium.io/ip is the
+    # deprecated legacy form and is ignored by the v2 LB-IPAM operator.)
+    lbipam.cilium.io/ips: "192.168.4.10"
 # No tolerations: workloads run on the dedicated worker node (talos-worker1);
 # the tainted control-plane nodes stay free for etcd/apiserver/kubelet.
 # No Kubernetes Ingress provider: this cluster routes through the Gateway API
