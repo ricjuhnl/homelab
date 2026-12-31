@@ -21,3 +21,16 @@ spec:
     automated:
       prune: true
       selfHeal: true
+  # Provider-managed drift to ignore: traefik fills spec.supportedFeatures on
+  # the GatewayClass, and the API server defaults group/kind on the Gateway
+  # listener's certificateRefs (SecretObjectReference) on write.
+  ignoreDifferences:
+    - group: gateway.networking.k8s.io
+      kind: GatewayClass
+      jsonPointers:
+        - /spec/supportedFeatures
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      jsonPointers:
+        - /spec/listeners/0/tls/certificateRefs/0/group
+        - /spec/listeners/0/tls/certificateRefs/0/kind
