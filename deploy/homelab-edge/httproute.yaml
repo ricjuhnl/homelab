@@ -80,6 +80,10 @@ spec:
         - path:
             type: PathPrefix
             value: /dashboard
+        # the dashboard UI fetches its data from /api/*
+        - path:
+            type: PathPrefix
+            value: /api
       backendRefs:
         - name: traefik-web
           namespace: traefik
