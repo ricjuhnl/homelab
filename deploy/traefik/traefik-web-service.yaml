@@ -16,4 +16,5 @@ spec:
   ports:
     - name: web
       port: 8080
-      targetPort: web
+      # the chart names the 8080 containerPort "traefik" (not "web")
+      targetPort: traefik
