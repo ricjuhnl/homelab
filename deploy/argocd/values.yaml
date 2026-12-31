@@ -7,7 +7,12 @@ configs:
     kustomize.buildOptions: --enable-helm
     application.resourceTrackingMethod: annotation
   params:
-    server.insecure: false
+    # TLS is terminated at the edge (argocd.talos.ricjuh.com -> VIP). The
+    # argocd server would otherwise redirect plain-HTTP requests to https on
+    # the same host -> 307 loop. Known upstream issue; the documented fix
+    # for TLS-terminating proxies/ingresses is running the server insecure
+    # (env ARGOCD_SERVER_INSECURE=true via this CM key in chart 10.20.x).
+    server.insecure: "true"
 server:
   ingress:
     enabled: false
