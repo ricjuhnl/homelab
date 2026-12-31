@@ -64,10 +64,22 @@ spec:
   hostnames:
     - traefik.talos.ricjuh.com
   rules:
+    # The dashboard UI lives at /dashboard/ upstream; "/" is a 404 there.
+    - matches:
+        - path:
+            type: Exact
+            value: /
+      filters:
+        - type: RequestRedirect
+          requestRedirect:
+            path:
+              type: ReplaceFull
+              replaceFullPath: /dashboard/
+            statusCode: 302
     - matches:
         - path:
             type: PathPrefix
-            value: /
+            value: /dashboard
       backendRefs:
         - name: traefik-web
           namespace: traefik
