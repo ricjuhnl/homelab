@@ -73,7 +73,7 @@ spec:
         - type: RequestRedirect
           requestRedirect:
             path:
-              type: ReplaceFull
+              type: ReplaceFullPath
               replaceFullPath: /dashboard/
             statusCode: 302
     - matches:
