@@ -1,7 +1,7 @@
-# Edge routes. First real route: the ArgoCD UI (argocd-server speaks plain
-# HTTP on port 80 in-cluster; the edge terminates TLS). More app routes are
-# added here as apps land; hosts not listed below terminate TLS (wildcard
-# cert) and 404 via the fallback route.
+# Edge routes. One HTTPRoute per host: ArgoCD UI, Glance, traefik dashboard.
+# Hosts not listed here terminate TLS under the wildcard listener and get
+# traefik's default 404 (no catch-all route: an empty-backend rule makes
+# traefik answer 500 instead).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -49,12 +49,11 @@ spec:
           namespace: glance
           port: 80
 ---
-# Wildcard fallback: unrouted *.talos.ricjuh.com hosts get TLS termination +
-# 404 (no backendRefs) instead of a TLS error.
+# Traefik dashboard (same namespace, so no ReferenceGrant needed).
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
-  name: homelab-edge-fallback
+  name: homelab-edge-traefik
   namespace: traefik
   labels:
     app.kubernetes.io/part-of: homelab-edge
@@ -63,9 +62,13 @@ spec:
     - name: homelab-edge
       namespace: traefik
   hostnames:
-    - "*.talos.ricjuh.com"
+    - traefik.talos.ricjuh.com
   rules:
     - matches:
         - path:
             type: PathPrefix
             value: /
+      backendRefs:
+        - name: traefik-web
+          namespace: traefik
+          port: 8080

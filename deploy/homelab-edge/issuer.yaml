@@ -1,7 +1,8 @@
 # Self-signed CA for the edge wildcard cert (LAN-trusted only).
-# TODO(edge): replace with a Cloudflare DNS-01 ClusterIssuer (API token via
-# external-secrets) so *.talos.ricjuh.com carries a publicly trusted cert —
-# HTTP-01 cannot issue the wildcard, only DNS-01 can.
+# This is the intended setup, not a placeholder: *.talos.ricjuh.com is
+# internal-only (Unbound override in OPNsense -> VIP 192.168.4.10). Public
+# exposure goes through the Cloudflare tunnel + nginx proxy, with no public
+# A records for these hosts — so no Cloudflare DNS-01 / public CA is needed.
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:

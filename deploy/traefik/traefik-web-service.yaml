@@ -1,0 +1,19 @@
+# Dashboard (port 8080) Service for the edge route traefik.talos.ricjh.com.
+# The chart's own Service is the LoadBalancer (443) with the pinned LB IP, so
+# the dashboard gets its own plain ClusterIP service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: traefik-web
+  namespace: traefik
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: traefik-traefik
+    app.kubernetes.io/name: traefik
+  ports:
+    - name: web
+      port: 8080
+      targetPort: web

@@ -8,6 +8,7 @@ resources:
   # chart CRDs (helm show crds traefik/traefik --version 43.2.0) are applied
   # explicitly (prune-guarded).
   - traefik-crds.yaml
+  - traefik-web-service.yaml
 helmCharts:
   - name: traefik
     repo: https://traefik.github.io/charts
