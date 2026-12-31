@@ -1,0 +1,20 @@
+# Cross-namespace backendRef allowance: HTTPRoutes in ns traefik may route to
+# the argocd-server Service in ns argocd. Gateway API requires a ReferenceGrant
+# in the target namespace for cross-namespace backendRefs (without it the
+# route has no backends and traefik answers 500).
+apiVersion: gateway.networking.k8s.io/v1beta1
+kind: ReferenceGrant
+metadata:
+  name: to-argocd-server
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  from:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: traefik
+  to:
+    - group: ""
+      kind: Service
+      name: argocd-server

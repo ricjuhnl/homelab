@@ -11,3 +11,4 @@ resources:
   - issuer.yaml
   - gateway.yaml
   - httproute.yaml
+  - referencegrant.yaml
