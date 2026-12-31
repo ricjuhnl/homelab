@@ -13,6 +13,10 @@ resources:
   # gratuitous-ARP path). Applied out-of-band to fix the 2026-12-15 VIP outage
   # (t_fe3b9f0f); captured here so ArgoCD owns it durably (t_1fb072de).
   - cilium-l2-announcements-rbac.yaml
+  # LB-IPAM pool for the edge VIP (192.168.4.10). Was out-of-band on the POC;
+  # captured here so ArgoCD owns it (the repo comments referenced this pool
+  # but the object was never in git).
+  - cilium-lb-ippool.yaml
 replacements:
   # shortcut: Envoy JSON must be one line; revisit if the chart changes its format.
   - source:

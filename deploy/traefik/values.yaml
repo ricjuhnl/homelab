@@ -1,10 +1,15 @@
 # Reviewed bundle values (t_ba9e8f59) plus the Talos service/scheduling bits.
 #
-# LoadBalancer: a CiliumLoadBalancerIPPool + L2 announcement provide a
-# LAN-reachable VIP (192.168.0.120) for the homelab-edge Gateway.
+# LoadBalancer: a CiliumLoadBalancerIPPool (homelab-lan, deploy/cilium) + L2
+# announcement provide a LAN-reachable VIP (192.168.4.10) for the homelab-edge
+# Gateway.
 service:
   spec:
     type: LoadBalancer
+  annotations:
+    # Claim the canonical edge VIP from the homelab-lan pool so DNS
+    # (*.talos.ricjuh.com -> 192.168.4.10) stays stable across redeploys.
+    loadbalancer.cilium.io/ip: "192.168.4.10"
 # No tolerations: workloads run on the dedicated worker node (talos-worker1);
 # the tainted control-plane nodes stay free for etcd/apiserver/kubelet.
 # No Kubernetes Ingress provider: this cluster routes through the Gateway API

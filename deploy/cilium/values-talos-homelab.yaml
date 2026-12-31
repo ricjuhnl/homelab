@@ -44,6 +44,7 @@ tls:
 # breaks all external ingress. Captured from the live cilium-config (out-of-band
 # edit, reconcile t_15a9d5f0); value-neutral (live already has this key). The
 # companion key l2-announcements-interface is NOT a chart value and is set via
-# cilium-config-l2-patch.yaml instead.
+# cilium-config-l2-patch.yaml instead. The VIP itself (192.168.4.10) comes
+# from the homelab-lan CiliumLoadBalancerIPPool (cilium-lb-ippool.yaml).
 l2announcements:
   enabled: true

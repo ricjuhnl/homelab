@@ -1,0 +1,15 @@
+# Edge VIP pool for the single external ingress (flat 192.168.0.0/16 LAN).
+# The homelab-edge LoadBalancer Service (traefik) claims 192.168.4.10 from
+# this pool via the loadbalancer.cilium.io/ip annotation (deploy/traefik);
+# L2 announcements (values: l2announcements.enabled +
+# cilium-config-l2-patch.yaml) advertise the VIP on ens18, so LAN clients
+# reach the VIP directly. /28 = 16 addresses, enough headroom for future
+# LB Services while keeping the range clearly scoped.
+apiVersion: cilium.io/v2
+kind: CiliumLoadBalancerIPPool
+metadata:
+  name: homelab-lan
+spec:
+  allowFirstLastIPs: No
+  blocks:
+    - cidr: 192.168.4.0/28
