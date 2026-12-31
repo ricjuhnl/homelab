@@ -14,3 +14,4 @@ resources:
   - traefik.yaml
   - glance.yaml
   - cilium.yaml
+  - homelab-edge.yaml
