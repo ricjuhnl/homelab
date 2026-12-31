@@ -17,6 +17,8 @@ resources:
   # captured here so ArgoCD owns it (the repo comments referenced this pool
   # but the object was never in git).
   - cilium-lb-ippool.yaml
+  # L2 announcement policy for the edge VIP (see cilium-lb-ippool.yaml).
+  - cilium-l2-announcement-policy.yaml
 replacements:
   # shortcut: Envoy JSON must be one line; revisit if the chart changes its format.
   - source:

@@ -1,0 +1,13 @@
+# L2 announcement policy: which services' LB IPs get announced on the LAN
+# (gratuitous ARP for the VIP, one node at a time). A pool alone allocates
+# the IP; without this policy nothing is announced (loadBalancerIPs defaults
+# to false). All LB Services are selected (no serviceSelector) and any node
+# can hold the VIP (no nodeSelector); externalIPs stay off.
+apiVersion: cilium.io/v2alpha1
+kind: CiliumL2AnnouncementPolicy
+metadata:
+  name: homelab-edge
+spec:
+  interfaces:
+    - "^ens18$"
+  loadBalancerIPs: true
