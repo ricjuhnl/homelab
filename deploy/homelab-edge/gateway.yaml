@@ -36,6 +36,11 @@ spec:
 # Wildcard cert for the edge (apex included). Secret lands in ns traefik so
 # the Gateway listener's certificateRefs can reference it (same-namespace
 # requirement).
+# Issued by Let's Encrypt (issuer-letsencrypt.yaml) so every device trusts
+# it. During DNS-01 verification cert-manager briefly publishes a TXT record
+# in the Cloudflare zone for ricjuh.com - no public A record involved.
+# The Cloudflare token (secret cloudflare-dns in ns traefik) is created
+# out-of-band: the repo is public.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -48,7 +53,7 @@ spec:
     - talos.ricjuh.com
     - "*.talos.ricjuh.com"
   issuerRef:
-    name: selfsigned
+    name: letsencrypt-dns01
     kind: ClusterIssuer
     group: cert-manager.io
   secretName: talos-ricjuh-com-wildcard-tls

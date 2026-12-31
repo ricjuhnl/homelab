@@ -1,0 +1,33 @@
+# Let's Encrypt ACME issuer for the public edge certificate
+# (talos-ricjuh-com-wildcard). Uses cert-manager's BUILT-IN Cloudflare
+# DNS-01 solver: at issuance/renewal it adds a temporary TXT record
+# _acme-challenge.talos.ricjuh.com to the ricjuh.com Cloudflare zone and
+# removes it again. No public A record is needed (the name resolves to the
+# LAN VIP via the Unbound override in OPNsense) and nothing is exposed to
+# the internet - only the TXT challenge record is visible publicly.
+#
+# The Cloudflare API token (permissions: Zone:Read + DNS:Edit, zone
+# ricjuh.com) is a secret and is NOT committed (this repo is public).
+# One-time creation:
+#   kubectl -n traefik create secret generic cloudflare-dns \
+#     --from-literal=apiToken=***
+# The secret must live in the Certificate's namespace (traefik) - the
+# built-in solver resolves it there.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-dns01
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  acme:
+    email: ricjuh@gmail.com
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef:
+      name: letsencrypt-dns01-account-key
+    solvers:
+      - dns01:
+          cloudflare:
+            apiTokenSecretRef:
+              name: cloudflare-dns
+              key: apiToken
