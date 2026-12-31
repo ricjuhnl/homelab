@@ -46,6 +46,10 @@ providers:
     crossProviderNamespaces: [""]
 api:
   dashboard: true
+  # v3 serves the API/dashboard HTTPS-only unless insecure: the 8080
+  # entrypoint is plain HTTP and not exposed (edge terminates TLS on the
+  # VIP), so this only makes the internal path work.
+  insecure: true
 # traefik v3 has no automatic router for api@internal (dashboard + API):
 # the chart ships one. Entry stays hidden (entrypoint "traefik" is not
 # exposed on the LB Service); the edge routes
