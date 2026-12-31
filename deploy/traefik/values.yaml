@@ -15,7 +15,12 @@ service:
 # No tolerations: workloads run on the dedicated worker node (talos-worker1);
 # the tainted control-plane nodes stay free for etcd/apiserver/kubelet.
 # No Kubernetes Ingress provider: this cluster routes through the Gateway API
-# only (explicit GatewayClass homelab-traefik, HTTPS:443 listeners).
+# only. The POC design (kept): providers.kubernetesGateway on with the
+# out-of-band GatewayClass homelab-traefik (chart gatewayClass.enabled=false),
+# and the CRD provider scoped to ns traefik selecting objects labeled
+# app.kubernetes.io/part-of=homelab-edge (the "homelab-edge" label). The
+# GatewayClass object itself is in deploy/homelab-edge (was out-of-band on
+# the POC, same as the LB pool).
 ingressClass:
   enabled: false
 ingressRoute:

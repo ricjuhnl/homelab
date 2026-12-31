@@ -1,0 +1,47 @@
+# The edge Gateway: one wildcard HTTPS listener, TLS terminated here.
+# gatewayClassName homelab-traefik (gatewayclass.yaml). All edge objects carry
+# the app.kubernetes.io/part-of=homelab-edge label — the traefik CRD provider
+# is scoped to ns traefik + that labelSelector (deploy/traefik values), so
+# any future Traefik Middleware/TraefikService for the edge must keep it too.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: homelab-edge
+  namespace: traefik
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  gatewayClassName: homelab-traefik
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: "*.talos.ricjuh.com"
+      allowedRoutes:
+        from:
+          namespaces:
+            from: Same
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - name: talos-ricjuh-com-wildcard-tls
+---
+# Wildcard cert for the edge (apex included). Secret lands in ns traefik so
+# the Gateway listener's certificateRefs can reference it (same-namespace
+# requirement).
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: talos-ricjuh-com-wildcard
+  namespace: traefik
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  dnsNames:
+    - talos.ricjuh.com
+    - "*.talos.ricjuh.com"
+  issuerRef:
+    name: selfsigned
+    kind: ClusterIssuer
+    group: cert-manager.io
+  secretName: talos-ricjuh-com-wildcard-tls

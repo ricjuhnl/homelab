@@ -1,0 +1,12 @@
+# Self-signed CA for the edge wildcard cert (LAN-trusted only).
+# TODO(edge): replace with a Cloudflare DNS-01 ClusterIssuer (API token via
+# external-secrets) so *.talos.ricjuh.com carries a publicly trusted cert —
+# HTTP-01 cannot issue the wildcard, only DNS-01 can.
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  selfSigned: {}

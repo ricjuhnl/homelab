@@ -1,0 +1,13 @@
+# homelab-edge: the cluster's external ingress (Gateway API on traefik).
+# Recreated 2026-12-31 — the POC's homelab-edge Gateway/HTTPRoute objects were
+# out-of-band and never made it into git; the POC cluster is gone. Minimal
+# rebuild: Gateway (wildcard *.talos.ricjuh.com, TLS-terminating), HTTPRoutes,
+# self-signed cert. Replace the self-signed ClusterIssuer with a Cloudflare
+# DNS-01 issuer (external-secrets/Vault token) for a publicly trusted cert.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - gatewayclass.yaml
+  - issuer.yaml
+  - gateway.yaml
+  - httproute.yaml

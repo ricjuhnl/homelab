@@ -1,0 +1,47 @@
+# Edge routes. First real route: the ArgoCD UI (argocd-server speaks plain
+# HTTP on port 80 in-cluster; the edge terminates TLS). More app routes are
+# added here as apps land; hosts not listed below terminate TLS (wildcard
+# cert) and 404 via the fallback route.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homelab-edge
+  namespace: traefik
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  parentRefs:
+    - name: homelab-edge
+      namespace: traefik
+  hostnames:
+    - argocd.talos.ricjuh.com
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: argocd-server
+          namespace: argocd
+          port: 80
+---
+# Wildcard fallback: unrouted *.talos.ricjuh.com hosts get TLS termination +
+# 404 (no backendRefs) instead of a TLS error.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: homelab-edge-fallback
+  namespace: traefik
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  parentRefs:
+    - name: homelab-edge
+      namespace: traefik
+  hostnames:
+    - "*.talos.ricjuh.com"
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /

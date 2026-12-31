@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: homelab-edge
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: homelab-edge
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/ricjuhnl/homelab.git
+    targetRevision: main
+    path: deploy/homelab-edge
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik
+  syncPolicy:
+    # createNamespace is an ApplicationSet field — not part of the Application
+    # CRD (spec.syncPolicy.automated), so it's omitted here. ns traefik exists
+    # (created with the traefik app); the ClusterIssuer is cluster-scoped.
+    automated:
+      prune: true
+      selfHeal: true
