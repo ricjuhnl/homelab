@@ -46,7 +46,23 @@ providers:
     crossProviderNamespaces: [""]
 api:
   dashboard: true
+# traefik v3 has no automatic router for api@internal (dashboard + API):
+# the chart ships one. Entry stays hidden (entrypoint "traefik" is not
+# exposed on the LB Service); the edge routes
+# traefik.talos.ricjuh.com -> svc traefik-web:8080 and the IngressRoute
+# below serves /dashboard* + /api* to api@internal.
+# The part-of label is required: the k8s CRD provider is scoped with
+# labelSelector app.kubernetes.io/part-of=homelab-edge.
+ingressRoute:
+  dashboard:
+    enabled: true
+    labels:
+      app.kubernetes.io/part-of: homelab-edge
 ports:
+  # 8080 entrypoint ("traefik") stays enabled by chart default: the dashboard
+  # API runs there and the edge routes traefik.talos.ricjuh.com to it via
+  # svc traefik-web (expose.default=false keeps it off the LB Service).
+  # 8000 entrypoint ("web") is not needed.
   web:
     enabled: false
   traefik:
