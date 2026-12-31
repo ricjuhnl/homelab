@@ -10,4 +10,6 @@ metadata:
     app.kubernetes.io/part-of: homelab-edge
 spec:
   controllerName: traefik.io/gateway-controller
-  descriptionsSupported: true
+  # NOTE: descriptionsSupported (Gateway API v1.2+) is pruned by this
+  # cluster's Gateway API CRDs — add it back after the gateway-api app is
+  # upgraded.
