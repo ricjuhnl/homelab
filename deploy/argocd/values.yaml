@@ -12,5 +12,6 @@ server:
   ingress:
     enabled: false
   service:
-    type: NodePort
-    nodePortHttps: 30443
+    # ClusterIP: reached through the edge (argocd.talos.ricjuh.com -> VIP
+    # 192.168.4.10). Was NodePort 30443 pre-edge for direct node-IP access.
+    type: ClusterIP
