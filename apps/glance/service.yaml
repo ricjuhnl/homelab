@@ -1,6 +1,6 @@
-# NodePort so the dashboard is reachable without an ingress controller.
-# URL: http://<node-ip>:30081   (node-ip: `kubectl get nodes -o wide`)
-# For quick local access instead:  kubectl -n glance port-forward svc/glance 8080:80
+# ClusterIP: reached through the edge (glance.talos.ricjuh.com -> VIP
+# 192.168.4.10). Was NodePort 30081 pre-edge for direct node-IP access;
+# no longer needed and it leaked the dashboard unencrypted on every node.
 apiVersion: v1
 kind: Service
 metadata:
@@ -8,11 +8,10 @@ metadata:
   labels:
     app.kubernetes.io/name: glance
 spec:
-  type: NodePort
+  type: ClusterIP
   selector:
     app.kubernetes.io/name: glance
   ports:
     - name: http
       port: 80
       targetPort: http
-      nodePort: 30081
