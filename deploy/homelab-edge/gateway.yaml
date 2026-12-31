@@ -24,7 +24,11 @@ spec:
       tls:
         mode: Terminate
         certificateRefs:
+          # group/kind are written explicitly: the API server defaults them
+          # (""/Secret) on write, and explicit values keep ArgoCD's diff clean.
           - name: talos-ricjuh-com-wildcard-tls
+            group: ""
+            kind: Secret
 ---
 # Wildcard cert for the edge (apex included). Secret lands in ns traefik so
 # the Gateway listener's certificateRefs can reference it (same-namespace
