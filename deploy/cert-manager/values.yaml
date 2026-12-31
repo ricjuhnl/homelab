@@ -2,27 +2,6 @@ global:
   # cert-manager >= 1.8 requires an explicit leader-election namespace.
   leaderElection:
     namespace: cert-manager
-# The Talos cluster has no worker nodes and every control-plane node carries
-# the node-role.kubernetes.io/control-plane:NoSchedule taint, so each
-# component needs the toleration. Chart 1.19.x has no global.tolerations key
-# — an earlier global.tolerations block was silently ignored, leaving all
-# cert-manager pods Pending for days. These keys are per-component.
-tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
-cainjector:
-  tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      operator: Exists
-      effect: NoSchedule
-webhook:
-  tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      operator: Exists
-      effect: NoSchedule
-startupapicheck:
-  tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      operator: Exists
-      effect: NoSchedule
+# No tolerations: workloads run on the dedicated worker node (talos-worker1);
+# the tainted control-plane nodes stay free for etcd/apiserver/kubelet.
+# (Chart 1.19.x has no global.tolerations key anyway.)

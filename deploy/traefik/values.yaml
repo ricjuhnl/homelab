@@ -5,10 +5,8 @@
 service:
   spec:
     type: LoadBalancer
-tolerations:
-  - key: node-role.kubernetes.io/control-plane
-    operator: Exists
-    effect: NoSchedule
+# No tolerations: workloads run on the dedicated worker node (talos-worker1);
+# the tainted control-plane nodes stay free for etcd/apiserver/kubelet.
 # No Kubernetes Ingress provider: this cluster routes through the Gateway API
 # only (explicit GatewayClass homelab-traefik, HTTPS:443 listeners).
 ingressClass:

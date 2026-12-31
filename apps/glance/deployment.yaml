@@ -14,10 +14,8 @@ spec:
       labels:
         app.kubernetes.io/name: glance
     spec:
-      tolerations:
-        - key: node-role.kubernetes.io/control-plane
-          operator: Exists
-          effect: NoSchedule
+      # No tolerations: the dashboard runs on the dedicated worker node
+      # (talos-worker1); tainted CP nodes stay free.
       containers:
         - name: glance
           image: glanceapp/glance:latest

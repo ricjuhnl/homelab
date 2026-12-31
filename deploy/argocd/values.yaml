@@ -1,9 +1,7 @@
-global:
-  # Talos has only tainted control-plane nodes.
-  tolerations:
-    - key: node-role.kubernetes.io/control-plane
-      operator: Exists
-      effect: NoSchedule
+global: {}
+# Workloads run on the dedicated worker node (talos-worker1); the tainted
+# control-plane nodes stay free for etcd/apiserver/kubelet. No tolerations
+# needed: pods avoid the tainted CP nodes by default.
 configs:
   cm:
     kustomize.buildOptions: --enable-helm
