@@ -9,10 +9,12 @@
 # The Cloudflare API token (permissions: Zone:Read + DNS:Edit, zone
 # ricjuh.com) is a secret and is NOT committed (this repo is public).
 # One-time creation:
-#   kubectl -n traefik create secret generic cloudflare-dns \
+#   kubectl -n cert-manager create secret generic cloudflare-dns \
 #     --from-literal=apiToken=***
-# The secret must live in the Certificate's namespace (traefik) - the
-# built-in solver resolves it there.
+# The secret must live in the cert-manager NAMESPACE, not the
+# Certificate's namespace: this is a ClusterIssuer, and cert-manager
+# resolves solver secretRefs against its cluster-resource-namespace
+# (default: the cert-manager namespace).
 apiVersion: cert-manager.io/v1
 kind: ClusterIssuer
 metadata:

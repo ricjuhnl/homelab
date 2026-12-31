@@ -39,8 +39,9 @@ spec:
 # Issued by Let's Encrypt (issuer-letsencrypt.yaml) so every device trusts
 # it. During DNS-01 verification cert-manager briefly publishes a TXT record
 # in the Cloudflare zone for ricjuh.com - no public A record involved.
-# The Cloudflare token (secret cloudflare-dns in ns traefik) is created
-# out-of-band: the repo is public.
+# The Cloudflare token (secret cloudflare-dns, in the cert-manager
+# namespace - the cluster-resource-namespace for this ClusterIssuer) is
+# created out-of-band: the repo is public.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
